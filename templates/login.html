@@ -1,8 +1,10 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Staff Login</title>
-    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body class="login-body">
 
@@ -16,11 +18,16 @@
         </div>
 
         {% if error %}
-            <p class="login-error">{{ error }}</p>
+            <p class="login-error" role="alert">{{ error }}</p>
         {% endif %}
 
-        <form method="POST" action="/login">
-            <input type="password" name="password" placeholder="Enter Staff Password" required>
+        <form method="POST" action="{{ url_for('login') }}">
+            <input type="password"
+                   name="password"
+                   placeholder="Enter Staff Password"
+                   autocomplete="current-password"
+                   autofocus
+                   required>
             <button type="submit" class="login-button">Enter POS</button>
         </form>
 
