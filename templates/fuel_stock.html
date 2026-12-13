@@ -56,6 +56,7 @@
             align-items: center;
             justify-content: center;
             font-size: 28px;
+            flex-shrink: 0;
         }
 
         .header h1 {
@@ -98,7 +99,7 @@
         }
 
         .nav a {
-            padding: 11px 18px;
+            padding: 12px 18px;
             background: white;
             border: 1px solid #dfe6ef;
             border-radius: 8px;
@@ -116,6 +117,18 @@
             background: #1769dc;
             color: white;
             border-color: #1769dc;
+        }
+
+        /* MESSAGES */
+
+        .notice {
+            padding: 14px 18px;
+            border-radius: 10px;
+            margin-bottom: 18px;
+            font-weight: 700;
+            background: #e8f8ee;
+            color: #146c3a;
+            border: 1px solid #b7e6c9;
         }
 
         /* SECTION */
@@ -153,6 +166,10 @@
             right: 0;
             height: 5px;
             background: #1769dc;
+        }
+
+        .fuel-card.negative::before {
+            background: #d53d3d;
         }
 
         .fuel-top {
@@ -193,9 +210,20 @@
             color: #172b50;
         }
 
+        .liters-value.negative {
+            color: #d53d3d;
+        }
+
         .liters-value span {
             font-size: 14px;
             color: #7b8797;
+        }
+
+        .negative-warning {
+            margin-top: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            color: #d53d3d;
         }
 
         /* CARD */
@@ -237,11 +265,11 @@
         select,
         input {
             width: 100%;
-            height: 45px;
+            height: 48px;
             border: 1px solid #dce4ee;
             border-radius: 8px;
             padding: 0 12px;
-            font-size: 14px;
+            font-size: 16px;
             background: white;
             outline: none;
         }
@@ -252,19 +280,35 @@
         }
 
         .save-btn {
-            height: 45px;
+            height: 48px;
             border: none;
             border-radius: 8px;
             background: #1769dc;
             color: white;
             padding: 0 20px;
             font-weight: 700;
+            font-size: 16px;
             cursor: pointer;
             white-space: nowrap;
         }
 
         .save-btn:hover {
             background: #1058bd;
+        }
+
+        .save-btn:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+
+        .form-hint {
+            margin-top: 14px;
+            padding: 12px 14px;
+            background: #eef5ff;
+            border-radius: 8px;
+            color: #25466d;
+            font-size: 14px;
+            font-weight: 700;
         }
 
         /* TABLE */
@@ -335,6 +379,11 @@
             color: #1769dc;
         }
 
+        .movement-opening {
+            background: #f2eaff;
+            color: #6a3fb5;
+        }
+
         .liters {
             font-weight: 800;
             color: #172b50;
@@ -344,6 +393,10 @@
             text-align: center;
             padding: 35px;
             color: #7b8797;
+        }
+
+        .fuel-grid .empty-message {
+            grid-column: 1 / -1;
         }
 
         .footer {
@@ -413,7 +466,7 @@
 
         <div class="tank-count">
             <strong>{{ current_stock|length }}</strong>
-            <span>Fuel Tanks</span>
+            <span>Fuel Types</span>
         </div>
 
     </div>
@@ -431,6 +484,10 @@
             ⛽ Fuel Stock
         </a>
 
+        <a href="/customers">
+            👥 Customers
+        </a>
+
         <a href="/reports">
             📊 Daily Reports
         </a>
@@ -446,6 +503,13 @@
     </div>
 
 
+    {% with messages = get_flashed_messages() %}
+        {% for m in messages %}
+            <div class="notice">{{ m }}</div>
+        {% endfor %}
+    {% endwith %}
+
+
     <!-- CURRENT STOCK -->
 
     <h2 class="section-title">
@@ -456,7 +520,9 @@
 
         {% for s in current_stock %}
 
-        <div class="fuel-card">
+        {% set is_negative = (s.liters or 0) < 0 %}
+
+        <div class="fuel-card {% if is_negative %}negative{% endif %}">
 
             <div class="fuel-top">
 
@@ -474,10 +540,16 @@
                 Current Stock
             </div>
 
-            <div class="liters-value">
-                {{ "%.2f"|format(s.liters or 0) }}
+            <div class="liters-value {% if is_negative %}negative{% endif %}">
+                {{ "{:,.2f}".format(s.liters or 0) }}
                 <span>L</span>
             </div>
+
+            {% if is_negative %}
+            <div class="negative-warning">
+                ⚠️ Below zero - enter a new Tank Reading
+            </div>
+            {% endif %}
 
         </div>
 
@@ -511,9 +583,11 @@
             method="POST"
             action="/add_fuel_movement"
             class="movement-form"
+            id="movementForm"
+            autocomplete="off"
         >
 
-            <select name="fuel_type" required>
+            <select name="fuel_type" id="fuelType" required>
 
                 {% for f in fuel_types %}
 
@@ -526,7 +600,7 @@
             </select>
 
 
-            <select name="movement_type" required>
+            <select name="movement_type" id="movementType" required>
 
                 <option value="Tank Reading">
                     📏 Morning Tank Reading
@@ -546,7 +620,10 @@
             <input
                 type="number"
                 step="0.01"
+                min="0"
+                inputmode="decimal"
                 name="liters"
+                id="litersInput"
                 placeholder="Liters"
                 required
             >
@@ -561,11 +638,14 @@
             <button
                 type="submit"
                 class="save-btn"
+                id="saveBtn"
             >
                 💾 Save
             </button>
 
         </form>
+
+        <div class="form-hint" id="formHint"></div>
 
     </div>
 
@@ -592,7 +672,7 @@
                 <thead>
 
                     <tr>
-                        <th>Date & Time</th>
+                        <th>Date &amp; Time</th>
                         <th>Fuel</th>
                         <th>Movement</th>
                         <th>Liters</th>
@@ -609,7 +689,11 @@
                     <tr>
 
                         <td>
-                            {{ m.created_at }}
+                            {% if m.created_at and m.created_at.strftime %}
+                                {{ m.created_at.strftime('%d/%m/%Y %H:%M') }}
+                            {% else %}
+                                {{ m.created_at or "-" }}
+                            {% endif %}
                         </td>
 
 
@@ -632,6 +716,12 @@
                                     📉 Sold
                                 </span>
 
+                            {% elif m.movement_type == "Opening Stock" %}
+
+                                <span class="movement-badge movement-opening">
+                                    📦 Opening Stock
+                                </span>
+
                             {% else %}
 
                                 <span class="movement-badge movement-reading">
@@ -644,7 +734,7 @@
 
 
                         <td class="liters">
-                            {{ "%.2f"|format(m.liters or 0) }} L
+                            {{ "{:,.2f}".format(m.liters or 0) }} L
                         </td>
 
 
@@ -678,6 +768,62 @@
     </div>
 
 </div>
+
+
+<script>
+
+const hints = {
+    "Tank Reading":
+        "📏 Enter what the tank really holds right now. This REPLACES the current stock figure, and a second reading on the same day replaces the first.",
+    "Delivery":
+        "🚛 Enter the liters added to the tank. They are ADDED to the current stock.",
+    "Sold":
+        "📉 Enter the liters taken out. They are SUBTRACTED from the current stock."
+};
+
+const movementType = document.getElementById("movementType");
+const formHint = document.getElementById("formHint");
+const form = document.getElementById("movementForm");
+const saveBtn = document.getElementById("saveBtn");
+
+function updateHint() {
+    formHint.textContent = hints[movementType.value] || "";
+}
+
+movementType.addEventListener("change", updateHint);
+updateHint();
+
+
+form.addEventListener("submit", function (e) {
+
+    // Stop double taps from saving the same movement twice
+    if (form.dataset.busy === "1") {
+        e.preventDefault();
+        return;
+    }
+
+    // Ask before a tank reading replaces the stock figure
+    if (movementType.value === "Tank Reading") {
+        const fuel = document.getElementById("fuelType").value;
+        const liters = document.getElementById("litersInput").value;
+
+        const ok = confirm(
+            "Set " + fuel + " to " + liters + " L?\n\n" +
+            "This replaces the current stock figure."
+        );
+
+        if (!ok) {
+            e.preventDefault();
+            return;
+        }
+    }
+
+    form.dataset.busy = "1";
+    saveBtn.disabled = true;
+    saveBtn.textContent = "⏳ Saving...";
+});
+
+</script>
 
 </body>
 </html>
