@@ -181,6 +181,18 @@
             padding: 25px 30px 35px;
         }
 
+        /* MESSAGES */
+
+        .notice {
+            padding: 14px 18px;
+            border-radius: 10px;
+            margin-bottom: 18px;
+            font-weight: 700;
+            background: #e8f8ee;
+            color: #146c3a;
+            border: 1px solid #b7e6c9;
+        }
+
         /* STATISTICS */
 
         .stats {
@@ -210,10 +222,11 @@
             justify-content: center;
             font-size: 25px;
             background: #e9f3ff;
+            flex-shrink: 0;
         }
 
-        .stat-card:nth-child(2) .stat-icon { background: #e9faef; }
-        .stat-card:nth-child(3) .stat-icon { background: #fff5dd; }
+        .stat-card:nth-child(2) .stat-icon { background: #fff5dd; }
+        .stat-card:nth-child(3) .stat-icon { background: #ffe9e9; }
         .stat-card:nth-child(4) .stat-icon { background: #f2eaff; }
 
         .stat-label {
@@ -262,11 +275,11 @@
         .card select,
         .card input {
             width: 100%;
-            padding: 12px;
+            padding: 13px;
             margin-bottom: 11px;
             border: 1px solid #d9e1ec;
             border-radius: 8px;
-            font-size: 14px;
+            font-size: 16px;
         }
 
         .card select:focus,
@@ -275,20 +288,62 @@
             border-color: #287fe3;
         }
 
+        .customer-note {
+            font-size: 13px;
+            font-weight: 700;
+            color: #546174;
+            margin: -4px 0 12px;
+            min-height: 18px;
+        }
+
+        .customer-note.warn {
+            color: #d53d3d;
+        }
+
+        .fuel-buttons {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .fuel-buttons button {
+            background: #eef4fc;
+            color: #143c72;
+            border: 1px solid #cfdcee;
+            border-radius: 8px;
+            padding: 11px 6px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .fuel-buttons button.picked {
+            background: #1677e8;
+            color: white;
+            border-color: #1677e8;
+        }
+
         .primary-button,
         .sell-button {
             width: 100%;
             border: none;
             color: white;
-            padding: 13px;
+            padding: 15px;
             border-radius: 8px;
-            font-size: 15px;
+            font-size: 17px;
             font-weight: 700;
             cursor: pointer;
         }
 
         .primary-button { background: #1677e8; }
         .sell-button { background: #13a65a; }
+
+        .primary-button:disabled,
+        .sell-button:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
 
         /* QUICK ACTIONS */
 
@@ -354,6 +409,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 10px;
             padding: 13px 0;
             border-bottom: 1px solid #edf0f4;
             font-size: 14px;
@@ -363,25 +419,21 @@
             border-bottom: none;
         }
 
-        .stock-bar {
-            width: 130px;
-            height: 8px;
-            background: #e7ebf0;
-            border-radius: 20px;
-            overflow: hidden;
+        .owe-amount {
+            font-weight: 800;
+            color: #d53d3d;
+            white-space: nowrap;
         }
 
-        .stock-fill {
-            height: 100%;
-            background: #2dbb68;
-            border-radius: 20px;
+        .link-blue {
+            color: #1677e8;
+            font-weight: bold;
         }
 
-        .stock-percent {
-            font-size: 12px;
-            color: #687789;
-            width: 38px;
-            text-align: right;
+        .empty-text {
+            color: #7b8797;
+            font-size: 14px;
+            padding: 6px 0;
         }
 
         /* END DAY */
@@ -395,6 +447,7 @@
             display: flex;
             justify-content: space-between;
             align-items: center;
+            gap: 12px;
         }
 
         .end-day-text strong {
@@ -412,9 +465,10 @@
             border: none;
             background: #253b59;
             color: white;
-            padding: 12px 22px;
+            padding: 14px 22px;
             border-radius: 8px;
             font-weight: 700;
+            font-size: 15px;
             cursor: pointer;
         }
 
@@ -464,6 +518,11 @@
             .quick-grid {
                 grid-template-columns: repeat(2, 1fr);
             }
+
+            .sales-grid,
+            .bottom-grid {
+                grid-template-columns: 1fr;
+            }
         }
 
         @media (max-width: 700px) {
@@ -502,6 +561,15 @@
 
             .quick-grid {
                 grid-template-columns: 1fr 1fr;
+            }
+
+            .end-day-area {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .endday-button {
+                width: 100%;
             }
         }
     </style>
@@ -569,7 +637,7 @@
 
             <div class="version">
                 IOSIF FUELS POS<br>
-                Version 1.0
+                Version 1.1
             </div>
 
         </div>
@@ -599,12 +667,66 @@
 
         <div class="content">
 
-            <!-- STATISTICS -->
+            <!-- MESSAGES -->
 
-            
+            {% with messages = get_flashed_messages() %}
+                {% for m in messages %}
+                    <div class="notice">{{ m }}</div>
+                {% endfor %}
+            {% endwith %}
 
 
-            <!-- SALES FORMS FIRST -->
+            <!-- STATISTICS (real numbers from customer balances) -->
+
+            {% set ns = namespace(owed=0, owing=0, over=0) %}
+            {% for b in balances %}
+                {% if b.balance and b.balance > 0 %}
+                    {% set ns.owed = ns.owed + b.balance %}
+                    {% set ns.owing = ns.owing + 1 %}
+                {% endif %}
+                {% if b.credit_limit and b.credit_limit > 0 and b.balance and b.balance > b.credit_limit %}
+                    {% set ns.over = ns.over + 1 %}
+                {% endif %}
+            {% endfor %}
+
+            <div class="stats">
+
+                <div class="stat-card">
+                    <div class="stat-icon">👥</div>
+                    <div>
+                        <div class="stat-label">Customers</div>
+                        <div class="stat-value">{{ balances|length }}</div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon">💰</div>
+                    <div>
+                        <div class="stat-label">Total Owed ({{ ns.owing }})</div>
+                        <div class="stat-value">€{{ "%.2f"|format(ns.owed) }}</div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon">⚠️</div>
+                    <div>
+                        <div class="stat-label">Over Credit Limit</div>
+                        <div class="stat-value">{{ ns.over }}</div>
+                    </div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-icon">🧾</div>
+                    <div>
+                        <div class="stat-label">Current Batch</div>
+                        <div class="stat-value">{{ batch }}</div>
+                    </div>
+                </div>
+
+            </div>
+
+
+            <!-- SALES FORMS -->
 
             <div class="sales-grid">
 
@@ -612,31 +734,56 @@
 
                     <h2>💳 Charge / Payment</h2>
 
-                    <form method="POST" action="/charge">
+                    <form method="POST" action="/charge" target="_blank"
+                          autocomplete="off" id="chargeForm">
 
-                        <select name="customer_id" required>
-                            {% for c in customers %}
-                            <option value="{{ c.id }}">
-                                {{ c.name }}{% if c.phone %} - {{ c.phone }}{% endif %}
+                        <input type="search"
+                               id="customerSearch"
+                               placeholder="🔍 Search customer name or phone"
+                               autocomplete="off">
+
+                        <select name="customer_id" id="customerSelect" required>
+                            {% for b in balances %}
+                            <option value="{{ b.id }}"
+                                    data-balance="{{ '%.2f'|format(b.balance or 0) }}"
+                                    data-limit="{{ '%.2f'|format(b.credit_limit or 0) }}"
+                                    data-search="{{ ((b.name or '') ~ ' ' ~ (b.phone or ''))|lower }}">
+                                {{ b.name }}{% if b.phone %} - {{ b.phone }}{% endif %}
                             </option>
                             {% endfor %}
                         </select>
+
+                        <div class="customer-note" id="customerNote"></div>
 
                         <select name="type" id="type" onchange="updateChargeButton()">
                             <option>Fuel</option>
                             <option>Payment</option>
                         </select>
 
+                        <div class="fuel-buttons" id="fuelButtons">
+                            <button type="button" onclick="pickFuel(this)">Heating Diesel</button>
+                            <button type="button" onclick="pickFuel(this)">Unleaded 95</button>
+                            <button type="button" onclick="pickFuel(this)">Unleaded 98</button>
+                            <button type="button" onclick="pickFuel(this)">Eurodiesel</button>
+                            <button type="button" onclick="pickFuel(this)">Kerosene</button>
+                            <button type="button" onclick="pickFuel(this)">Agriculture Diesel</button>
+                        </div>
+
                         <input name="item"
+                               id="itemInput"
                                placeholder="Fuel Type / Description">
 
                         <input name="amount"
                                type="number"
                                step="0.01"
+                               min="0.01"
+                               inputmode="decimal"
+                               required
                                placeholder="Amount €">
 
                         <input name="car_reg"
-                               placeholder="Car Registration">
+                               placeholder="Car Registration"
+                               oninput="this.value = this.value.toUpperCase()">
 
                         <button type="submit"
                                 class="primary-button"
@@ -655,24 +802,32 @@
 
                     <form method="POST"
                           action="/sell_accessory"
-                          target="_blank">
+                          target="_blank"
+                          autocomplete="off"
+                          id="sellForm">
 
-                        <select name="accessory_id">
+                        <select name="accessory_id" id="accessorySelect" required>
 
                             {% for a in accessories %}
-                            <option value="{{ a.id }}">
+                            {% set stock = a.qty or 0 %}
+                            <option value="{{ a.id }}"
+                                    data-stock="{{ stock }}"
+                                    {% if stock <= 0 %}disabled{% endif %}>
                                 {{ a.name }} -
-                                €{{ "%.2f"|format(a.sell_price or a.price) }}
-                                - Stock: {{ a.qty }}
+                                €{{ "%.2f"|format(a.sell_price or a.price or 0) }}
+                                {% if stock <= 0 %}- OUT OF STOCK{% else %}- Stock: {{ stock }}{% endif %}
                             </option>
                             {% endfor %}
 
                         </select>
 
                         <input name="qty"
+                               id="qtyInput"
                                type="number"
                                value="1"
-                               min="1">
+                               min="1"
+                               inputmode="numeric"
+                               required>
 
                         <button type="submit"
                                 class="sell-button">
@@ -686,7 +841,7 @@
             </div>
 
 
-            <!-- QUICK ACTIONS SECOND -->
+            <!-- QUICK ACTIONS -->
 
             <div class="quick-section">
 
@@ -736,16 +891,16 @@
                         <span>Accessory statements</span>
                     </a>
 
+                    <a href="/monthly_report" class="quick-card">
+                        <div class="quick-icon">📅</div>
+                        <strong>Monthly Report</strong>
+                        <span>Sales by month</span>
+                    </a>
+
                     <a href="/manager" class="quick-card">
                         <div class="quick-icon">⚙️</div>
                         <strong>Manager</strong>
                         <span>Management tools</span>
-                    </a>
-
-                    <a href="/logout" class="quick-card">
-                        <div class="quick-icon">↪️</div>
-                        <strong>Logout</strong>
-                        <span>Sign out</span>
                     </a>
 
                 </div>
@@ -753,66 +908,33 @@
             </div>
 
 
-            <!-- FUEL STOCK / MANAGEMENT -->
+            <!-- WHO OWES + MANAGEMENT -->
 
             <div class="bottom-grid">
 
                 <div class="card">
 
-                    <h2>⛽ Fuel Stock</h2>
+                    <h2>💰 Customers Who Owe</h2>
 
-                    <div class="info-row">
-                        <span>Unleaded 95</span>
-                        <div class="stock-bar">
-                            <div class="stock-fill" style="width:75%;"></div>
-                        </div>
-                        <span class="stock-percent">75%</span>
-                    </div>
+                    {% set shown = namespace(count=0) %}
+                    {% for b in balances|sort(attribute='balance', reverse=true) %}
+                        {% if b.balance and b.balance > 0 and shown.count < 6 %}
+                            {% set shown.count = shown.count + 1 %}
+                            <div class="info-row">
+                                <a href="/customer_statement/{{ b.id }}" class="link-blue">{{ b.name }}</a>
+                                <span class="owe-amount">€{{ "%.2f"|format(b.balance) }}</span>
+                            </div>
+                        {% endif %}
+                    {% endfor %}
 
-                    <div class="info-row">
-                        <span>Unleaded 98</span>
-                        <div class="stock-bar">
-                            <div class="stock-fill" style="width:55%;"></div>
-                        </div>
-                        <span class="stock-percent">55%</span>
-                    </div>
+                    {% if shown.count == 0 %}
+                        <div class="empty-text">No customer owes money right now. 🎉</div>
+                    {% endif %}
 
-                    <div class="info-row">
-                        <span>EuroDiesel</span>
-                        <div class="stock-bar">
-                            <div class="stock-fill" style="width:68%;"></div>
-                        </div>
-                        <span class="stock-percent">68%</span>
-                    </div>
-
-                    <div class="info-row">
-                        <span>Heating Diesel</span>
-                        <div class="stock-bar">
-                            <div class="stock-fill" style="width:82%;"></div>
-                        </div>
-                        <span class="stock-percent">82%</span>
-                    </div>
-
-                    <div class="info-row">
-                        <span>Kerosene</span>
-                        <div class="stock-bar">
-                            <div class="stock-fill" style="width:45%;"></div>
-                        </div>
-                        <span class="stock-percent">45%</span>
-                    </div>
-
-                    <div class="info-row">
-                        <span>Agriculture Diesel</span>
-                        <div class="stock-bar">
-                            <div class="stock-fill" style="width:60%;"></div>
-                        </div>
-                        <span class="stock-percent">60%</span>
-                    </div>
-
-                    <a href="/fuel_stock"
+                    <a href="/customers"
                        class="primary-button"
                        style="display:block;text-align:center;margin-top:15px;">
-                        View Fuel Stock
+                        All Customers
                     </a>
 
                 </div>
@@ -824,42 +946,32 @@
 
                     <div class="info-row">
                         <span>Customers</span>
-                        <a href="/customers"
-                           style="color:#1677e8;font-weight:bold;">
-                            Open →
-                        </a>
+                        <a href="/customers" class="link-blue">Open →</a>
                     </div>
 
                     <div class="info-row">
                         <span>Transactions</span>
-                        <a href="/transactions"
-                           style="color:#1677e8;font-weight:bold;">
-                            Open →
-                        </a>
+                        <a href="/transactions" class="link-blue">Open →</a>
                     </div>
 
                     <div class="info-row">
                         <span>Reports</span>
-                        <a href="/reports"
-                           style="color:#1677e8;font-weight:bold;">
-                            Open →
-                        </a>
+                        <a href="/reports" class="link-blue">Open →</a>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Fuel Stock</span>
+                        <a href="/fuel_stock" class="link-blue">Open →</a>
                     </div>
 
                     <div class="info-row">
                         <span>Accessories Statement</span>
-                        <a href="/accessories_statement"
-                           style="color:#1677e8;font-weight:bold;">
-                            Open →
-                        </a>
+                        <a href="/accessories_statement" class="link-blue">Open →</a>
                     </div>
 
                     <div class="info-row">
                         <span>Manager</span>
-                        <a href="/manager"
-                           style="color:#1677e8;font-weight:bold;">
-                            Open →
-                        </a>
+                        <a href="/manager" class="link-blue">Open →</a>
                     </div>
 
                 </div>
@@ -876,7 +988,8 @@
                     <span>Close the current batch and complete the daily report.</span>
                 </div>
 
-                <form method="POST" action="/end_day">
+                <form method="POST" action="/end_day"
+                      onsubmit="return confirm('Close the day and complete the daily report?');">
 
                     <button type="submit" class="endday-button">
                         ⏻ End Day
@@ -900,53 +1013,167 @@
 
 <script>
 
+/* ---------- Clock ---------- */
+
 function updateClock() {
-
     const now = new Date();
-
     const date = now.toLocaleDateString("en-GB");
-
-    const time = now.toLocaleTimeString(
-        "en-GB",
-        {
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit"
-        }
-    );
-
+    const time = now.toLocaleTimeString("en-GB", {
+        hour: "2-digit", minute: "2-digit", second: "2-digit"
+    });
     document.getElementById("clock").innerHTML =
         "📅 " + date + " &nbsp; 🕐 " + time;
 }
 
+setInterval(updateClock, 1000);
+updateClock();
+
+
+/* ---------- Charge / Payment switch ---------- */
 
 function updateChargeButton() {
-
     const type = document.getElementById("type").value;
-
-    const button =
-        document.getElementById("chargeButton");
+    const button = document.getElementById("chargeButton");
+    const fuelButtons = document.getElementById("fuelButtons");
+    const item = document.getElementById("itemInput");
 
     if (type === "Payment") {
-
         button.innerHTML = "💵 Payment";
         button.style.backgroundColor = "#dc3545";
-
+        fuelButtons.style.display = "none";
+        item.placeholder = "Note (optional)";
     } else {
-
         button.innerHTML = "💳 Charge";
         button.style.backgroundColor = "#1677e8";
-
+        fuelButtons.style.display = "grid";
+        item.placeholder = "Fuel Type / Description";
     }
+}
 
+updateChargeButton();
+
+
+/* ---------- Fuel quick buttons ---------- */
+
+function pickFuel(btn) {
+    document.getElementById("itemInput").value = btn.textContent.trim();
+    document.querySelectorAll("#fuelButtons button").forEach(function (b) {
+        b.classList.remove("picked");
+    });
+    btn.classList.add("picked");
 }
 
 
-setInterval(updateClock, 1000);
+/* ---------- Customer search + balance note ---------- */
 
-updateClock();
+const customerSelect = document.getElementById("customerSelect");
+const customerSearch = document.getElementById("customerSearch");
+const customerNote = document.getElementById("customerNote");
+const allCustomers = Array.from(customerSelect.options);
 
-updateChargeButton();
+function updateCustomerNote() {
+    const opt = customerSelect.options[customerSelect.selectedIndex];
+
+    if (!opt || !opt.value) {
+        customerNote.textContent = "";
+        customerNote.className = "customer-note";
+        return;
+    }
+
+    const balance = parseFloat(opt.dataset.balance || "0");
+    const limit = parseFloat(opt.dataset.limit || "0");
+
+    let text = "Balance: €" + balance.toFixed(2);
+    text += limit > 0 ? "  |  Limit: €" + limit.toFixed(2) : "  |  No limit";
+
+    const over = limit > 0 && balance >= limit;
+    customerNote.textContent = over ? "⚠️ " + text + "  (limit reached)" : text;
+    customerNote.className = "customer-note" + (over ? " warn" : "");
+}
+
+function filterCustomers() {
+    const q = customerSearch.value.trim().toLowerCase();
+
+    customerSelect.innerHTML = "";
+
+    const matches = allCustomers.filter(function (o) {
+        return !q || (o.dataset.search || "").indexOf(q) !== -1;
+    });
+
+    if (matches.length === 0) {
+        const none = document.createElement("option");
+        none.value = "";
+        none.textContent = "No customer found";
+        none.disabled = true;
+        none.selected = true;
+        customerSelect.appendChild(none);
+    } else {
+        matches.forEach(function (o) { customerSelect.appendChild(o); });
+        customerSelect.selectedIndex = 0;
+    }
+
+    updateCustomerNote();
+}
+
+customerSearch.addEventListener("input", filterCustomers);
+customerSelect.addEventListener("change", updateCustomerNote);
+updateCustomerNote();
+
+
+/* ---------- Accessory quantity limit ---------- */
+
+const accessorySelect = document.getElementById("accessorySelect");
+const qtyInput = document.getElementById("qtyInput");
+
+function updateQtyLimit() {
+    const opt = accessorySelect.options[accessorySelect.selectedIndex];
+    if (opt && opt.dataset.stock) {
+        qtyInput.max = opt.dataset.stock;
+    }
+}
+
+// Start on the first accessory that is actually in stock
+for (let i = 0; i < accessorySelect.options.length; i++) {
+    if (!accessorySelect.options[i].disabled) {
+        accessorySelect.selectedIndex = i;
+        break;
+    }
+}
+
+accessorySelect.addEventListener("change", updateQtyLimit);
+updateQtyLimit();
+
+
+/* ---------- Lock buttons after the first tap, then refresh ---------- */
+
+function lockAndRefresh(formId) {
+    const form = document.getElementById(formId);
+
+    form.addEventListener("submit", function (e) {
+        if (form.dataset.busy === "1") {
+            e.preventDefault();
+            return;
+        }
+
+        form.dataset.busy = "1";
+
+        const btn = form.querySelector("button[type=submit]");
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = "⏳ Please wait...";
+        }
+
+        // The receipt opens in a new tab. Refresh this page so stock,
+        // balances and totals are up to date and the form is empty again.
+        setTimeout(function () {
+            form.reset();
+            window.location.reload();
+        }, 2500);
+    });
+}
+
+lockAndRefresh("chargeForm");
+lockAndRefresh("sellForm");
 
 </script>
 
