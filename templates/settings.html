@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Settings - {{ biz.brand_name }} POS</title>
+
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #f4f7fb;
+            color: #172033;
+        }
+
+        a { text-decoration: none; }
+
+        .page {
+            max-width: 900px;
+            margin: auto;
+            padding: 25px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #082b55, #1769dc);
+            color: white;
+            padding: 25px 30px;
+            border-radius: 15px;
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            box-shadow: 0 8px 25px rgba(10, 45, 90, 0.12);
+        }
+
+        .header-icon {
+            width: 58px;
+            height: 58px;
+            background: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            flex-shrink: 0;
+        }
+
+        .header h1 { margin: 0; font-size: 28px; }
+
+        .header p {
+            margin: 6px 0 0;
+            color: #d7e7fb;
+            font-size: 14px;
+        }
+
+        .nav {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+
+        .nav a {
+            padding: 12px 18px;
+            background: white;
+            border: 1px solid #dfe6ef;
+            border-radius: 8px;
+            color: #26364d;
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        .nav a:hover { color: #1769dc; border-color: #1769dc; }
+
+        .nav a.active {
+            background: #1769dc;
+            color: white;
+            border-color: #1769dc;
+        }
+
+        .notice {
+            padding: 14px 18px;
+            border-radius: 10px;
+            margin-bottom: 18px;
+            font-weight: 700;
+            background: #e8f8ee;
+            color: #146c3a;
+            border: 1px solid #b7e6c9;
+        }
+
+        .error-box {
+            padding: 14px 18px;
+            border-radius: 10px;
+            margin-bottom: 18px;
+            background: #fff1f1;
+            color: #a02020;
+            border: 1px solid #f3b8b8;
+            font-weight: 700;
+        }
+
+        .error-box ul { margin: 8px 0 0; padding-left: 20px; }
+
+        .card {
+            background: white;
+            border: 1px solid #e3e9f1;
+            border-radius: 14px;
+            padding: 22px;
+            margin-bottom: 22px;
+            box-shadow: 0 5px 20px rgba(20, 50, 90, 0.05);
+        }
+
+        .card h2 {
+            margin: 0 0 4px;
+            font-size: 20px;
+            color: #172b50;
+        }
+
+        .card .sub {
+            margin: 0 0 16px;
+            color: #7b8797;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+        }
+
+        .row.three { grid-template-columns: 1fr 1fr 1fr; }
+
+        label {
+            display: block;
+            font-weight: 700;
+            font-size: 13px;
+            margin: 12px 0 6px;
+            color: #26364d;
+        }
+
+        .help {
+            font-weight: 400;
+            color: #7b8797;
+            font-size: 12px;
+        }
+
+        input[type="text"],
+        input[type="number"],
+        textarea {
+            width: 100%;
+            border: 1px solid #dce4ee;
+            border-radius: 8px;
+            padding: 0 12px;
+            font-size: 16px;
+            font-family: inherit;
+            background: white;
+            outline: none;
+        }
+
+        input[type="text"],
+        input[type="number"] { height: 48px; }
+
+        textarea {
+            padding: 12px;
+            min-height: 170px;
+            line-height: 1.6;
+            resize: vertical;
+        }
+
+        input:focus, textarea:focus { border-color: #1769dc; }
+
+        .warning {
+            background: #fff8e6;
+            border: 1px solid #f1dc9c;
+            color: #7a5a00;
+            padding: 12px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            line-height: 1.5;
+            margin-top: 14px;
+        }
+
+        .save-btn {
+            width: 100%;
+            height: 58px;
+            border: none;
+            border-radius: 10px;
+            background: #13a65a;
+            color: white;
+            font-size: 18px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .save-btn:disabled { opacity: 0.6; cursor: wait; }
+
+        /* Receipt preview */
+
+        .preview {
+            background: #fffef8;
+            border: 1px dashed #c9c4a8;
+            border-radius: 8px;
+            padding: 16px;
+            font-family: "Courier New", monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            max-width: 330px;
+            margin: 0 auto;
+            word-break: break-word;
+        }
+
+        .preview .center { text-align: center; }
+        .preview .big { font-size: 15px; font-weight: bold; }
+
+        .footer {
+            text-align: center;
+            padding: 15px 0;
+            color: #8793a4;
+            font-size: 12px;
+        }
+
+        @media (max-width: 700px) {
+            .page { padding: 15px; }
+            .header { padding: 20px; }
+            .header h1 { font-size: 22px; }
+            .row, .row.three { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="page">
+
+    <div class="header">
+        <div class="header-icon">⚙️</div>
+        <div>
+            <h1>Settings</h1>
+            <p>Your business details, receipts and fuel types</p>
+        </div>
+    </div>
+
+    <div class="nav">
+        <a href="/">🖥 POS</a>
+        <a href="/settings" class="active">⚙️ Settings</a>
+        <a href="/manager">🛠 Manager</a>
+        <a href="/fuel_stock">⛽ Fuel Stock</a>
+        <a href="/reports">📊 Reports</a>
+    </div>
+
+    {% with messages = get_flashed_messages() %}
+        {% for m in messages %}
+            <div class="notice">{{ m }}</div>
+        {% endfor %}
+    {% endwith %}
+
+    {% if errors %}
+    <div class="error-box" role="alert">
+        Nothing was saved. Please fix this:
+        <ul>
+            {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+
+
+    <form method="POST" action="/settings" id="settingsForm" autocomplete="off">
+
+        <!-- BUSINESS -->
+
+        <div class="card">
+            <h2>🏢 Business</h2>
+            <p class="sub">Shown on receipts, statements, reports and the top of every page.</p>
+
+            <div class="row">
+                <div>
+                    <label for="brand_name">Short name <span class="help">(menu and report titles)</span></label>
+                    <input type="text" id="brand_name" name="brand_name"
+                           value="{{ values.brand_name }}" maxlength="60" required>
+                </div>
+                <div>
+                    <label for="company_name">Company name <span class="help">(receipts, statements)</span></label>
+                    <input type="text" id="company_name" name="company_name"
+                           value="{{ values.company_name }}" maxlength="80" required>
+                </div>
+            </div>
+
+            <label for="address">Address</label>
+            <input type="text" id="address" name="address"
+                   value="{{ values.address }}" maxlength="120">
+
+            <div class="row">
+                <div>
+                    <label for="phone">Phone</label>
+                    <input type="text" id="phone" name="phone"
+                           value="{{ values.phone }}" maxlength="30" inputmode="tel">
+                </div>
+                <div>
+                    <label for="vat_number">VAT registration number</label>
+                    <input type="text" id="vat_number" name="vat_number"
+                           value="{{ values.vat_number }}" maxlength="30">
+                </div>
+            </div>
+        </div>
+
+
+        <!-- RECEIPTS -->
+
+        <div class="card">
+            <h2>🧾 Receipts</h2>
+            <p class="sub">How your receipts look.</p>
+
+            <div class="row three">
+                <div>
+                    <label for="vat_rate">VAT rate % </label>
+                    <input type="text" id="vat_rate" name="vat_rate"
+                           value="{{ values.vat_rate }}" inputmode="decimal" required>
+                </div>
+                <div>
+                    <label for="currency_symbol">Currency symbol</label>
+                    <input type="text" id="currency_symbol" name="currency_symbol"
+                           value="{{ values.currency_symbol }}" maxlength="3" required>
+                </div>
+                <div>
+                    <label for="currency_code">Currency code</label>
+                    <input type="text" id="currency_code" name="currency_code"
+                           value="{{ values.currency_code }}" maxlength="5"
+                           autocapitalize="characters" required>
+                </div>
+            </div>
+
+            <div class="row">
+                <div>
+                    <label for="cashier_name">Cashier name <span class="help">(printed on receipts)</span></label>
+                    <input type="text" id="cashier_name" name="cashier_name"
+                           value="{{ values.cashier_name }}" maxlength="40">
+                </div>
+                <div>
+                    <label for="receipt_footer">Extra line at the bottom <span class="help">(optional)</span></label>
+                    <input type="text" id="receipt_footer" name="receipt_footer"
+                           value="{{ values.receipt_footer }}" maxlength="120"
+                           placeholder="Thank you for your visit">
+                </div>
+            </div>
+
+            <div class="warning">
+                Each receipt keeps the VAT rate it was issued with, so changing
+                the rate later does not change old receipts. The other details
+                (name, address, VAT number) are read when a receipt is printed.
+            </div>
+
+            <label style="margin-top:20px;">Preview</label>
+            <div class="preview">
+                <div class="center big" id="pvCompany"></div>
+                <div class="center" id="pvAddress"></div>
+                <div class="center" id="pvPhone"></div>
+                <div class="center" id="pvVat"></div>
+                <div>------------------------</div>
+                <div>Heating Diesel &nbsp; 100.00</div>
+                <div>------------------------</div>
+                <div class="big">TOTAL (<span id="pvSymbol"></span>): 100.00</div>
+                <div>------------------------</div>
+                <div>RATE &nbsp;CODE &nbsp;NET &nbsp;VAT &nbsp;TOTAL</div>
+                <div id="pvRate"></div>
+                <div>------------------------</div>
+                <div>CASHIER: <span id="pvCashier"></span></div>
+                <div class="center" id="pvFooter"></div>
+            </div>
+        </div>
+
+
+        <!-- FUEL TYPES -->
+
+        <div class="card">
+            <h2>⛽ Fuel types</h2>
+            <p class="sub">
+                One fuel per line. They appear on the Fuel Stock page and as the
+                quick buttons on the main screen.
+            </p>
+
+            <textarea name="fuel_types" id="fuel_types" required>{{ values.fuel_types }}</textarea>
+
+            <div class="warning">
+                Removing a fuel only hides it from the lists. Its old stock
+                movements and sales stay saved. If you rename a fuel, the old
+                name keeps its history and the new name starts empty.
+            </div>
+        </div>
+
+
+        <button type="submit" class="save-btn" id="saveBtn">💾 Save Settings</button>
+
+    </form>
+
+    <div class="footer">
+        © 2026 {{ biz.company_name }} — All Rights Reserved
+    </div>
+
+</div>
+
+
+<script>
+
+function val(id) {
+    return document.getElementById(id).value.trim();
+}
+
+function setLine(id, text) {
+    const el = document.getElementById(id);
+    el.textContent = text;
+    el.style.display = text ? "block" : "none";
+}
+
+function updatePreview() {
+    setLine("pvCompany", val("company_name"));
+    setLine("pvAddress", val("address"));
+    setLine("pvPhone", val("phone") ? "TEL: " + val("phone") : "");
+    setLine("pvVat", val("vat_number") ? "VAT REG. NO: " + val("vat_number") : "");
+    setLine("pvFooter", val("receipt_footer"));
+
+    document.getElementById("pvSymbol").textContent = val("currency_symbol");
+    document.getElementById("pvCashier").textContent = val("cashier_name");
+
+    // Example: 100.00 total including VAT
+    const rate = parseFloat(val("vat_rate").replace(",", "."));
+    let line = "";
+    if (!isNaN(rate) && rate >= 0 && rate <= 100) {
+        const net = 100 / (1 + rate / 100);
+        const vat = 100 - net;
+        line = rate + "%  A  " + net.toFixed(2) + "  " + vat.toFixed(2) + "  100.00";
+    }
+    document.getElementById("pvRate").textContent = line;
+}
+
+document.querySelectorAll("#settingsForm input").forEach(function (input) {
+    input.addEventListener("input", updatePreview);
+});
+updatePreview();
+
+
+const form = document.getElementById("settingsForm");
+const saveBtn = document.getElementById("saveBtn");
+
+form.addEventListener("submit", function (e) {
+    if (form.dataset.busy === "1") {
+        e.preventDefault();
+        return;
+    }
+    form.dataset.busy = "1";
+    saveBtn.disabled = true;
+    saveBtn.textContent = "⏳ Saving...";
+});
+
+</script>
+
+</body>
+</html>
