@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>IOSIF FUELS POS</title>
+    <title>{{ biz.brand_name }} POS</title>
 
     <style>
         * { box-sizing: border-box; }
@@ -582,7 +582,7 @@
     <aside class="sidebar">
 
         <div class="logo-area">
-            <div class="logo-title">IOSIF FUELS</div>
+            <div class="logo-title">{{ biz.brand_name }}</div>
             <div class="logo-subtitle">PETROL STATION POS</div>
         </div>
 
@@ -619,8 +619,13 @@
             </a>
 
             <a href="/manager">
-                <span class="nav-icon">⚙️</span>
+                <span class="nav-icon">🛠️</span>
                 <span class="nav-text">Manager</span>
+            </a>
+
+            <a href="/settings">
+                <span class="nav-icon">⚙️</span>
+                <span class="nav-text">Settings</span>
             </a>
 
         </nav>
@@ -636,7 +641,7 @@
             </div>
 
             <div class="version">
-                IOSIF FUELS POS<br>
+                {{ biz.brand_name }} POS<br>
                 Version 1.1
             </div>
 
@@ -650,7 +655,7 @@
         <header class="topbar">
 
             <div>
-                <div class="company-title">IOSIF P IOSIF TRADING LTD</div>
+                <div class="company-title">{{ biz.company_name }}</div>
                 <div class="company-subtitle">Petrol Station POS System</div>
             </div>
 
@@ -761,12 +766,9 @@
                         </select>
 
                         <div class="fuel-buttons" id="fuelButtons">
-                            <button type="button" onclick="pickFuel(this)">Heating Diesel</button>
-                            <button type="button" onclick="pickFuel(this)">Unleaded 95</button>
-                            <button type="button" onclick="pickFuel(this)">Unleaded 98</button>
-                            <button type="button" onclick="pickFuel(this)">Eurodiesel</button>
-                            <button type="button" onclick="pickFuel(this)">Kerosene</button>
-                            <button type="button" onclick="pickFuel(this)">Agriculture Diesel</button>
+                            {% for f in biz.fuel_list %}
+                            <button type="button" onclick="pickFuel(this)">{{ f }}</button>
+                            {% endfor %}
                         </div>
 
                         <input name="item"
@@ -806,12 +808,18 @@
                           autocomplete="off"
                           id="sellForm">
 
+                        <input type="search"
+                               id="accessorySearch"
+                               placeholder="🔍 Search accessory"
+                               autocomplete="off">
+
                         <select name="accessory_id" id="accessorySelect" required>
 
                             {% for a in accessories %}
                             {% set stock = a.qty or 0 %}
                             <option value="{{ a.id }}"
                                     data-stock="{{ stock }}"
+                                    data-search="{{ (a.name or '')|lower }}"
                                     {% if stock <= 0 %}disabled{% endif %}>
                                 {{ a.name }} -
                                 €{{ "%.2f"|format(a.sell_price or a.price or 0) }}
@@ -974,6 +982,11 @@
                         <a href="/manager" class="link-blue">Open →</a>
                     </div>
 
+                    <div class="info-row">
+                        <span>Settings</span>
+                        <a href="/settings" class="link-blue">Open →</a>
+                    </div>
+
                 </div>
 
             </div>
@@ -1001,7 +1014,7 @@
 
 
             <footer>
-                © 2026 IOSIF P IOSIF TRADING LTD - All Rights Reserved
+                © 2026 {{ biz.company_name }} - All Rights Reserved
             </footer>
 
         </div>
@@ -1091,13 +1104,26 @@ function updateCustomerNote() {
     customerNote.className = "customer-note" + (over ? " warn" : "");
 }
 
+// Every word typed must appear in the text ("oil 5w30" finds "Oil 5W30 4L")
+function matchesSearch(text, query) {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return words.every(function (w) { return text.indexOf(w) !== -1; });
+}
+
+// Pressing Enter in a search box must not submit the form
+function blockEnter(input) {
+    input.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); }
+    });
+}
+
 function filterCustomers() {
-    const q = customerSearch.value.trim().toLowerCase();
+    const q = customerSearch.value;
 
     customerSelect.innerHTML = "";
 
     const matches = allCustomers.filter(function (o) {
-        return !q || (o.dataset.search || "").indexOf(q) !== -1;
+        return matchesSearch(o.dataset.search || "", q);
     });
 
     if (matches.length === 0) {
@@ -1116,6 +1142,7 @@ function filterCustomers() {
 }
 
 customerSearch.addEventListener("input", filterCustomers);
+blockEnter(customerSearch);
 customerSelect.addEventListener("change", updateCustomerNote);
 updateCustomerNote();
 
@@ -1142,6 +1169,45 @@ for (let i = 0; i < accessorySelect.options.length; i++) {
 
 accessorySelect.addEventListener("change", updateQtyLimit);
 updateQtyLimit();
+
+
+/* ---------- Accessory search ---------- */
+
+const accessorySearch = document.getElementById("accessorySearch");
+const allAccessories = Array.from(accessorySelect.options);
+
+function filterAccessories() {
+    const q = accessorySearch.value;
+
+    accessorySelect.innerHTML = "";
+
+    const matches = allAccessories.filter(function (o) {
+        return matchesSearch(o.dataset.search || "", q);
+    });
+
+    if (matches.length === 0) {
+        const none = document.createElement("option");
+        none.value = "";
+        none.textContent = "No accessory found";
+        none.disabled = true;
+        none.selected = true;
+        accessorySelect.appendChild(none);
+    } else {
+        matches.forEach(function (o) { accessorySelect.appendChild(o); });
+
+        // Pick the first match that is in stock
+        let picked = 0;
+        for (let i = 0; i < accessorySelect.options.length; i++) {
+            if (!accessorySelect.options[i].disabled) { picked = i; break; }
+        }
+        accessorySelect.selectedIndex = picked;
+    }
+
+    updateQtyLimit();
+}
+
+accessorySearch.addEventListener("input", filterAccessories);
+blockEnter(accessorySearch);
 
 
 /* ---------- Lock buttons after the first tap, then refresh ---------- */
