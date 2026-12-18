@@ -10,7 +10,7 @@ from xml.sax.saxutils import escape as xml_escape
 import psycopg2
 import psycopg2.extras
 from flask import (
-    Flask, abort, flash, redirect, render_template, request, send_file,
+    Flask, abort, flash, g, redirect, render_template, request, send_file,
     session, url_for,
 )
 from markupsafe import escape as html_escape
@@ -43,14 +43,28 @@ try:
 except Exception:  # pragma: no cover - fallback if tz database is missing
     TZ = timezone(timedelta(hours=2))
 
-FUEL_TYPES = [
-    "Unleaded 95",
-    "Unleaded 98",
-    "Eurodiesel",
-    "Heating Diesel",
-    "Kerosene",
-    "Agriculture Diesel",
-]
+# Default business settings. They can be changed on the Settings page;
+# these values are used until something is saved there.
+DEFAULT_SETTINGS = {
+    "brand_name": "IOSIF FUELS",
+    "company_name": "IOSIF P. IOSIF TRADING LTD",
+    "address": "10, Marion Street",
+    "phone": "26321425",
+    "vat_number": "10162349G",
+    "vat_rate": "19",
+    "currency_symbol": "€",
+    "currency_code": "EUR",
+    "cashier_name": "IOSIF",
+    "receipt_footer": "",
+    "fuel_types": "\n".join([
+        "Unleaded 95",
+        "Unleaded 98",
+        "Eurodiesel",
+        "Heating Diesel",
+        "Kerosene",
+        "Agriculture Diesel",
+    ]),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -152,8 +166,84 @@ def init_db():
                 "ALTER TABLE customers "
                 "ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE"
             )
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS app_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT
+                )
+            """)
+            cur.execute(
+                "ALTER TABLE receipts "
+                "ADD COLUMN IF NOT EXISTS vat_rate NUMERIC(5, 2)"
+            )
     except Exception as exc:
         app.logger.warning("init_db skipped: %s", exc)
+
+
+def get_settings():
+    """Business settings for this request (read once, then cached)."""
+    if "app_settings" in g:
+        return g.app_settings
+
+    values = dict(DEFAULT_SETTINGS)
+    try:
+        with db() as cur:
+            cur.execute("SELECT key, value FROM app_settings")
+            for row in cur.fetchall():
+                if row["key"] in values and row["value"] is not None:
+                    values[row["key"]] = row["value"]
+    except Exception as exc:
+        app.logger.warning("Settings not loaded, using defaults: %s", exc)
+
+    g.app_settings = values
+    return values
+
+
+def parse_fuel_types(text):
+    seen, result = set(), []
+    for line in (text or "").splitlines():
+        name = " ".join(line.split())[:40]
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            result.append(name)
+    return result[:20]
+
+
+def fuel_types_list():
+    return (
+        parse_fuel_types(get_settings()["fuel_types"])
+        or parse_fuel_types(DEFAULT_SETTINGS["fuel_types"])
+    )
+
+
+def vat_percent():
+    """Current VAT rate as a percentage, e.g. Decimal('19')."""
+    rate = D(get_settings()["vat_rate"])
+    return min(max(rate, Decimal(0)), Decimal(100))
+
+
+def fmt_percent(rate):
+    return f"{rate:.2f}".rstrip("0").rstrip(".") + "%"
+
+
+def currency_code():
+    return get_settings()["currency_code"]
+
+
+def company_name():
+    return get_settings()["company_name"]
+
+
+def brand_name():
+    return get_settings()["brand_name"]
+
+
+@app.context_processor
+def inject_business():
+    """Makes `biz` (the business settings) available in every template."""
+    values = dict(get_settings())
+    values["fuel_list"] = fuel_types_list()
+    return {"biz": values}
 
 
 def build_pdf(elements, filename, **doc_kwargs):
@@ -515,11 +605,13 @@ def charge():
 
         cur.execute("""
             INSERT INTO receipts
-                (transaction_id, receipt_type, customer_name, item, amount, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (transaction_id, receipt_type, customer_name, item, amount,
+                 created_at, vat_rate)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             RETURNING id
         """, (
-            transaction_id, trans_type, customer_name, item, amount, now_local(),
+            transaction_id, trans_type, customer_name, item, amount,
+            now_local(), vat_percent(),
         ))
         receipt_id = cur.fetchone()[0]
 
@@ -624,12 +716,13 @@ def sell_accessory():
 
         cur.execute("""
             INSERT INTO receipts
-                (transaction_id, receipt_type, customer_name, item, amount, created_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                (transaction_id, receipt_type, customer_name, item, amount,
+                 created_at, vat_rate)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             RETURNING id
         """, (
             transaction_id, "Accessory Sale", "Cash Sale", item_text, total,
-            now_local(),
+            now_local(), vat_percent(),
         ))
         receipt_id = cur.fetchone()[0]
 
@@ -865,11 +958,11 @@ def daily_report_pdf():
 
     styles = getSampleStyleSheet()
     elements = [
-        Paragraph("IOSIF FUELS DAILY REPORT", styles["Title"]),
+        Paragraph(f"{esc(brand_name().upper())} DAILY REPORT", styles["Title"]),
         Paragraph(str(today), styles["Heading2"]),
         Spacer(1, 20),
-        Paragraph(f"Sales: EUR {money(daily_sales):,.2f}", styles["Normal"]),
-        Paragraph(f"Payments: EUR {money(daily_payments):,.2f}", styles["Normal"]),
+        Paragraph(f"Sales: {currency_code()} {money(daily_sales):,.2f}", styles["Normal"]),
+        Paragraph(f"Payments: {currency_code()} {money(daily_payments):,.2f}", styles["Normal"]),
         Spacer(1, 20),
     ]
 
@@ -908,7 +1001,7 @@ def monthly_report_pdf():
 
     styles = getSampleStyleSheet()
     elements = [
-        Paragraph("IOSIF FUELS MONTHLY REPORT", styles["Title"]),
+        Paragraph(f"{esc(brand_name().upper())} MONTHLY REPORT", styles["Title"]),
         Paragraph(selected_month, styles["Heading2"]),
         Spacer(1, 20),
     ]
@@ -991,7 +1084,7 @@ def customer_statement_pdf(customer_id):
 
     elements = [
         Paragraph("CUSTOMER STATEMENT", title_style),
-        Paragraph("IOSIF P IOSIF TRADING LTD", company_style),
+        Paragraph(esc(company_name()), company_style),
     ]
 
     info_table = Table(
@@ -1004,7 +1097,7 @@ def customer_statement_pdf(customer_id):
             [
                 Paragraph(esc(customer["name"] or "-"), value_style),
                 Paragraph(esc(customer["phone"] or "-"), value_style),
-                Paragraph(f"EUR {money(balance):,.2f}", value_style),
+                Paragraph(f"{currency_code()} {money(balance):,.2f}", value_style),
             ],
         ],
         colWidths=[70 * mm, 50 * mm, 50 * mm],
@@ -1038,7 +1131,7 @@ def customer_statement_pdf(customer_id):
             Paragraph(esc(t["date"] or ""), cell_style),
             Paragraph(esc(t["type"] or "-"), cell_style),
             Paragraph(esc(t["item"] or "-"), cell_style),
-            Paragraph(f"{sign} EUR {abs(money(value)):,.2f}", amount_style),
+            Paragraph(f"{sign} {currency_code()} {abs(money(value)):,.2f}", amount_style),
         ])
 
     if len(data) == 1:
@@ -1064,7 +1157,7 @@ def customer_statement_pdf(customer_id):
     elements.append(transaction_table)
     elements.append(Spacer(1, 20))
     elements.append(
-        Paragraph("IOSIF P IOSIF TRADING LTD | Customer Account Statement", footer_style)
+        Paragraph(f"{esc(company_name())} | Customer Account Statement", footer_style)
     )
 
     return build_pdf(
@@ -1087,34 +1180,59 @@ def receipt_pdf(receipt_id):
     if not receipt:
         return "Receipt not found", 404
 
-    vat_rate = Decimal("0.19")
+    settings = get_settings()
+
+    # Use the VAT rate saved when the receipt was issued, so reprinting an
+    # old receipt never changes it. Fall back to the current rate.
+    try:
+        stored_rate = receipt["vat_rate"]
+    except (KeyError, IndexError):
+        stored_rate = None
+    rate_percent = D(stored_rate) if stored_rate is not None else vat_percent()
+
     total = D(receipt["amount"])
-    net = round(total / (1 + vat_rate), 2)
+    net = round(total / (1 + rate_percent / 100), 2)
     vat = round(total - net, 2)
 
     styles = getSampleStyleSheet()
     item = esc(receipt["item"])
     rule = "--------------------------------------"
+    symbol = esc(settings["currency_symbol"])
 
-    elements = [
-        Paragraph("IOSIF P. IOSIF TRADING LTD", styles["Title"]),
-        Paragraph("10, Marion Street", styles["Normal"]),
-        Paragraph("TEL: 26321425", styles["Normal"]),
-        Paragraph("VAT REG. NO: 10162349G", styles["Normal"]),
+    elements = [Paragraph(esc(settings["company_name"]), styles["Title"])]
+    if settings["address"]:
+        elements.append(Paragraph(esc(settings["address"]), styles["Normal"]))
+    if settings["phone"]:
+        elements.append(Paragraph(f"TEL: {esc(settings['phone'])}", styles["Normal"]))
+    if settings["vat_number"]:
+        elements.append(
+            Paragraph(f"VAT REG. NO: {esc(settings['vat_number'])}", styles["Normal"])
+        )
+
+    elements += [
         Spacer(1, 10),
         Paragraph(rule, styles["Normal"]),
         Paragraph("PRODUCT   PRICE   QTY   VALUE", styles["Normal"]),
         Paragraph(f"{item}   {total}   1   {total}", styles["Normal"]),
         Paragraph(rule, styles["Normal"]),
-        Paragraph(f"TOTAL (€): {total}", styles["Heading2"]),
+        Paragraph(f"TOTAL ({symbol}): {total}", styles["Heading2"]),
         Paragraph(rule, styles["Normal"]),
         Paragraph("RATE   CODE   NET   VAT   TOTAL", styles["Normal"]),
-        Paragraph(f"19%    A    {net}   {vat}   {total}", styles["Normal"]),
+        Paragraph(
+            f"{fmt_percent(rate_percent)}    A    {net}   {vat}   {total}",
+            styles["Normal"],
+        ),
         Paragraph(rule, styles["Normal"]),
         Paragraph(f"DATE: {esc(receipt['created_at'])}", styles["Normal"]),
-        Paragraph("CASHIER: IOSIF", styles["Normal"]),
+        Paragraph(f"CASHIER: {esc(settings['cashier_name'])}", styles["Normal"]),
         Paragraph(f"RECEIPT NO: {receipt['id']}", styles["Normal"]),
     ]
+
+    if settings["receipt_footer"]:
+        elements += [
+            Spacer(1, 8),
+            Paragraph(esc(settings["receipt_footer"]), styles["Normal"]),
+        ]
 
     # Thermal receipt width
     return build_pdf(
@@ -1134,10 +1252,12 @@ def receipt_pdf(receipt_id):
 
 @app.route("/fuel_stock")
 def fuel_stock():
+    fuels = fuel_types_list()
+
     with db() as cur:
         current_stock = [
             {"fuel_type": fuel, "liters": current_fuel_stock(cur, fuel)}
-            for fuel in FUEL_TYPES
+            for fuel in fuels
         ]
 
         cur.execute("""
@@ -1149,7 +1269,7 @@ def fuel_stock():
 
     return render_template(
         "fuel_stock.html",
-        fuel_types=FUEL_TYPES,
+        fuel_types=fuels,
         current_stock=current_stock,
         movements=movements,
     )
@@ -1183,12 +1303,119 @@ def add_fuel_movement():
 
 
 # ---------------------------------------------------------------------------
+# Settings
+# ---------------------------------------------------------------------------
+
+@app.route("/settings", methods=["GET", "POST"])
+def settings_page():
+    values = dict(get_settings())
+    errors = []
+
+    if request.method == "POST":
+        form = {
+            key: (request.form.get(key) or "").strip()
+            for key in DEFAULT_SETTINGS
+            if key != "fuel_types"
+        }
+        form["fuel_types"] = request.form.get("fuel_types") or ""
+
+        if not form["brand_name"]:
+            errors.append("Short name is required.")
+        if not form["company_name"]:
+            errors.append("Company name is required.")
+
+        limits = {
+            "brand_name": 60, "company_name": 80, "address": 120, "phone": 30,
+            "vat_number": 30, "cashier_name": 40, "receipt_footer": 120,
+        }
+        for key, limit in limits.items():
+            if len(form[key]) > limit:
+                errors.append(f"{key.replace('_', ' ').capitalize()} is too long (max {limit}).")
+
+        try:
+            rate = Decimal(form["vat_rate"].replace(",", "."))
+            if rate < 0 or rate > 100:
+                raise InvalidOperation
+            form["vat_rate"] = f"{rate:.2f}".rstrip("0").rstrip(".")
+        except InvalidOperation:
+            errors.append("VAT rate must be a number from 0 to 100, for example 19.")
+
+        if not form["currency_symbol"] or len(form["currency_symbol"]) > 3:
+            errors.append("Currency symbol must be 1 to 3 characters, for example €.")
+
+        form["currency_code"] = form["currency_code"].upper()
+        if not re.fullmatch(r"[A-Z]{2,5}", form["currency_code"]):
+            errors.append("Currency code must be 2 to 5 letters, for example EUR.")
+
+        fuels = parse_fuel_types(form["fuel_types"])
+        if not fuels:
+            errors.append("Add at least one fuel type.")
+        form["fuel_types"] = "\n".join(fuels)
+
+        if not errors:
+            with db() as cur:
+                for key, value in form.items():
+                    cur.execute("""
+                        INSERT INTO app_settings (key, value) VALUES (%s, %s)
+                        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+                    """, (key, value))
+            flash("Settings saved.")
+            return redirect(url_for("settings_page"))
+
+        values.update(form)
+
+    return render_template("settings.html", values=values, errors=errors)
+
+
+# ---------------------------------------------------------------------------
 # Manager
 # ---------------------------------------------------------------------------
 
 @app.route("/manager")
 def manager():
     return render_template("manager.html")
+
+
+# ---------------------------------------------------------------------------
+# Reset (start over from zero)
+# ---------------------------------------------------------------------------
+
+@app.route("/reset", methods=["GET", "POST"])
+def reset_data():
+    """Clears test data so the POS can start from zero.
+    Needs the POS password again and the word RESET typed in."""
+    error = None
+
+    if request.method == "POST":
+        password = request.form.get("password", "")
+        confirm_text = request.form.get("confirm_text", "").strip().upper()
+        wipe_all = request.form.get("wipe_all") == "1"
+
+        try:
+            start_batch = max(1, int(request.form.get("start_batch") or 1))
+        except ValueError:
+            start_batch = 1
+
+        if not hmac.compare_digest(password.encode(), POS_PASSWORD.encode()):
+            error = "Wrong password. Nothing was deleted."
+        elif confirm_text != "RESET":
+            error = "Type the word RESET to confirm. Nothing was deleted."
+        else:
+            tables = "transactions, receipts, daily_closings, fuel_movements"
+            if wipe_all:
+                tables += ", customers, accessories"
+
+            with db() as cur:
+                cur.execute("TRUNCATE " + tables + " RESTART IDENTITY")
+                cur.execute(
+                    "UPDATE settings SET current_batch = %s WHERE id = 1",
+                    (start_batch,),
+                )
+
+            flash("All data cleared. You can start from zero.")
+            return redirect(url_for("index"))
+
+    return render_template("reset.html", error=error)
 
 
 if DATABASE_URL:
