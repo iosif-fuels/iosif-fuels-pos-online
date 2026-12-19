@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Customer Cards - {{ biz.brand_name }} POS</title>
+
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #f4f7fb;
+            color: #172033;
+        }
+
+        a { text-decoration: none; }
+
+        .page {
+            max-width: 1200px;
+            margin: auto;
+            padding: 25px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #082b55, #1769dc);
+            color: white;
+            padding: 25px 30px;
+            border-radius: 15px;
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            box-shadow: 0 8px 25px rgba(10, 45, 90, 0.12);
+        }
+
+        .header-icon {
+            width: 58px;
+            height: 58px;
+            background: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            flex-shrink: 0;
+        }
+
+        .header h1 { margin: 0; font-size: 28px; }
+
+        .header p {
+            margin: 6px 0 0;
+            color: #d7e7fb;
+            font-size: 14px;
+        }
+
+        .nav {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+
+        .nav a {
+            padding: 12px 18px;
+            background: white;
+            border: 1px solid #dfe6ef;
+            border-radius: 8px;
+            color: #26364d;
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        .nav a:hover { color: #1769dc; border-color: #1769dc; }
+
+        .nav a.active {
+            background: #1769dc;
+            color: white;
+            border-color: #1769dc;
+        }
+
+        .notice {
+            padding: 14px 18px;
+            border-radius: 10px;
+            margin-bottom: 18px;
+            font-weight: 700;
+            background: #e8f8ee;
+            color: #146c3a;
+            border: 1px solid #b7e6c9;
+        }
+
+        .notice.error {
+            background: #fff1f1;
+            color: #a02020;
+            border-color: #f3b8b8;
+        }
+
+        .card {
+            background: white;
+            border: 1px solid #e3e9f1;
+            border-radius: 14px;
+            padding: 22px;
+            margin-bottom: 22px;
+            box-shadow: 0 5px 20px rgba(20, 50, 90, 0.05);
+        }
+
+        .card h2 { margin: 0 0 4px; font-size: 20px; color: #172b50; }
+
+        .card .sub {
+            margin: 0 0 16px;
+            color: #7b8797;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .info {
+            background: #eef4fc;
+            border-radius: 10px;
+            padding: 14px 16px;
+            font-size: 14px;
+            line-height: 1.6;
+            color: #25466d;
+            margin-bottom: 18px;
+        }
+
+        .info strong { color: #172b50; }
+
+        .toolbar { margin-bottom: 16px; }
+
+        input[type="text"],
+        input[type="search"],
+        input[type="password"] {
+            width: 100%;
+            height: 48px;
+            border: 1px solid #dce4ee;
+            border-radius: 8px;
+            padding: 0 12px;
+            font-size: 16px;
+            background: white;
+            outline: none;
+        }
+
+        input:focus { border-color: #1769dc; }
+
+        label {
+            display: block;
+            font-weight: 700;
+            font-size: 13px;
+            margin: 0 0 6px;
+            color: #26364d;
+        }
+
+        .help { font-weight: 400; color: #7b8797; font-size: 12px; }
+
+        .table-wrapper { overflow-x: auto; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 760px;
+        }
+
+        th {
+            background: #101827;
+            color: white;
+            text-align: left;
+            padding: 13px 12px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+
+        th:first-child { border-radius: 8px 0 0 8px; }
+        th:last-child { border-radius: 0 8px 8px 0; }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #edf0f4;
+            font-size: 14px;
+            vertical-align: middle;
+        }
+
+        tbody tr:hover td { background: #f8fbff; }
+
+        .pname { font-weight: 700; color: #172b50; }
+        .phone { font-size: 12px; color: #8793a4; margin-top: 3px; }
+
+        .badge {
+            display: inline-block;
+            padding: 5px 11px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 800;
+            white-space: nowrap;
+        }
+
+        .badge.ok { background: #e7f7ed; color: #198754; }
+        .badge.none { background: #eef2f7; color: #6b7a90; }
+        .badge.blocked { background: #ffe3e3; color: #c62828; }
+        .badge.pin { background: #e8f2ff; color: #1769dc; }
+
+        .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+        .act {
+            border: 1px solid #d3dcea;
+            background: white;
+            color: #1769dc;
+            border-radius: 8px;
+            padding: 9px 12px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .act:hover { background: #eef4fc; }
+        .act.red { color: #c62828; border-color: #f0b4b4; }
+        .act.red:hover { background: #fff1f1; }
+
+        .empty { text-align: center; padding: 30px; color: #7b8797; }
+
+        .muted { color: #7b8797; }
+
+        .footer {
+            text-align: center;
+            padding: 15px 0;
+            color: #8793a4;
+            font-size: 12px;
+        }
+
+        /* DIALOG */
+
+        dialog {
+            border: none;
+            border-radius: 14px;
+            padding: 24px;
+            width: min(440px, 92vw);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        dialog::backdrop { background: rgba(10, 20, 40, 0.5); }
+
+        dialog h3 { margin: 0 0 4px; font-size: 20px; color: #172b50; }
+
+        dialog .dsub { margin: 0 0 16px; color: #7b8797; font-size: 13px; }
+
+        dialog .field { margin-bottom: 14px; }
+
+        dialog .buttons { display: flex; gap: 10px; margin-top: 18px; }
+
+        dialog .buttons button { flex: 1; }
+
+        .primary-btn {
+            height: 48px;
+            border: none;
+            border-radius: 8px;
+            background: #1769dc;
+            color: white;
+            font-weight: 800;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+
+        .cancel-btn {
+            height: 48px;
+            border: 1px solid #d3dcea;
+            background: white;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .nfc-btn {
+            width: 100%;
+            height: 48px;
+            margin-top: 10px;
+            border: 1px solid #1769dc;
+            background: #eef4fc;
+            color: #1769dc;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .read-status {
+            margin-top: 10px;
+            font-size: 14px;
+            font-weight: 700;
+            min-height: 20px;
+            color: #25466d;
+        }
+
+        .read-status.bad { color: #c62828; }
+        .read-status.good { color: #198754; }
+
+        @media (max-width: 700px) {
+            .page { padding: 15px; }
+            .header { padding: 20px; }
+            .header h1 { font-size: 22px; }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="page">
+
+    <div class="header">
+        <div class="header-icon">💳</div>
+        <div>
+            <h1>Customer Cards</h1>
+            <p>Register NFC cards so customers can tap to be charged</p>
+        </div>
+    </div>
+
+    <div class="nav">
+        <a href="/">🖥 POS</a>
+        <a href="/cards" class="active">💳 Cards</a>
+        <a href="/customers">👥 Customers</a>
+        <a href="/settings">⚙️ Settings</a>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, m in messages %}
+            <div class="notice {% if category == 'error' %}error{% endif %}">{{ m }}</div>
+        {% endfor %}
+    {% endwith %}
+
+
+    <div class="card">
+
+        <h2>How it works</h2>
+        <p class="sub">One card (or sticker) for each customer account.</p>
+
+        <div class="info">
+            <strong>1.</strong> Press <strong>Register card</strong> next to a customer and tap the card.<br>
+            <strong>2.</strong> Optional: set a <strong>PIN</strong>, so a lost card cannot be used.<br>
+            <strong>3.</strong> At the till, tap the card on the main screen. The customer is selected, you type the amount and press Charge.<br>
+            <strong>4.</strong> Card lost? Press <strong>Block</strong>. It stops working at once.<br><br>
+            <strong>Important:</strong> register the cards with the <strong>same reader</strong> you use at the till.
+            A USB reader and a phone can show the same card with a different number.
+            {% if biz.card_require_pin == 'yes' %}
+            <br><br>🔒 A PIN is <strong>required</strong> for every card charge (see Settings).
+            {% endif %}
+        </div>
+
+        <div class="toolbar">
+            <input type="search" id="search" placeholder="🔍 Search customer" autocomplete="off">
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Customer</th>
+                        <th>Card</th>
+                        <th>PIN</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="rows">
+                    {% for c in customers %}
+                    <tr data-search="{{ ((c.name or '') ~ ' ' ~ (c.phone or ''))|lower }}">
+                        <td>
+                            <div class="pname">{{ c.name }}</div>
+                            {% if c.phone %}<div class="phone">{{ c.phone }}</div>{% endif %}
+                        </td>
+                        <td>
+                            {% if not c.card_uid %}
+                                <span class="badge none">No card</span>
+                            {% elif c.card_blocked %}
+                                <span class="badge blocked">Blocked · …{{ c.card_uid[-4:] }}</span>
+                            {% else %}
+                                <span class="badge ok">Active · …{{ c.card_uid[-4:] }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if c.has_pin %}
+                                <span class="badge pin">PIN set</span>
+                            {% else %}
+                                <span class="muted">-</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <div class="actions">
+                                <button type="button" class="act"
+                                        data-register="{{ c.id }}"
+                                        data-name="{{ c.name }}">
+                                    {% if c.card_uid %}🔄 Replace card{% else %}➕ Register card{% endif %}
+                                </button>
+
+                                <button type="button" class="act"
+                                        data-pin="{{ c.id }}"
+                                        data-name="{{ c.name }}">🔢 {% if c.has_pin %}Change PIN{% else %}Set PIN{% endif %}</button>
+
+                                {% if c.card_uid %}
+                                <form method="POST" action="/card_block/{{ c.id }}" style="margin:0;">
+                                    {% if c.card_blocked %}
+                                        <input type="hidden" name="action" value="unblock">
+                                        <button type="submit" class="act">✅ Unblock</button>
+                                    {% else %}
+                                        <input type="hidden" name="action" value="block">
+                                        <button type="submit" class="act red"
+                                                onclick="return confirm('Block this card? It will stop working at once.');">⛔ Block</button>
+                                    {% endif %}
+                                </form>
+
+                                <form method="POST" action="/card_remove/{{ c.id }}" style="margin:0;"
+                                      onsubmit="return confirm('Remove the card (and PIN) from this customer?');">
+                                    <button type="submit" class="act red">🗑️ Remove</button>
+                                </form>
+                                {% endif %}
+
+                                {% if c.has_pin %}
+                                <form method="POST" action="/card_pin_remove/{{ c.id }}" style="margin:0;"
+                                      onsubmit="return confirm('Remove the PIN of this customer?');">
+                                    <button type="submit" class="act red">✖ PIN</button>
+                                </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="empty">No customers yet. Add customers first.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="empty" id="noMatch" style="display:none;">No customer matches your search.</div>
+
+    </div>
+
+
+    <div class="card">
+        <h2>🕘 Latest Card Activity</h2>
+        <p class="sub">Registrations, blocks, PIN changes, wrong PINs and card charges.</p>
+
+        <div class="table-wrapper">
+            <table style="min-width:520px;">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Customer</th>
+                        <th>What happened</th>
+                        <th>Note</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for l in card_log %}
+                    <tr>
+                        <td>
+                            {% if l.created_at and l.created_at.strftime %}
+                                {{ l.created_at.strftime('%d/%m %H:%M') }}
+                            {% else %}{{ l.created_at or '-' }}{% endif %}
+                        </td>
+                        <td>{{ l.customer_name or '-' }}</td>
+                        <td>{{ l.event }}</td>
+                        <td class="muted">{{ l.note or '-' }}</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="empty">Nothing yet.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="footer">
+        © 2026 {{ biz.company_name }} — All Rights Reserved
+    </div>
+
+</div>
+
+
+<!-- REGISTER CARD -->
+
+<dialog id="registerDialog">
+    <form method="POST" id="registerForm" autocomplete="off">
+        <h3>💳 Register card</h3>
+        <p class="dsub" id="registerName"></p>
+
+        <div class="field">
+            <label for="uidInput">Card number</label>
+            <input type="text" name="uid" id="uidInput" inputmode="none"
+                   placeholder="Tap the card on the reader" autocomplete="off" required>
+            <div class="help">Tap the card on your USB reader, or use the phone button.</div>
+        </div>
+
+        <button type="button" class="nfc-btn" id="nfcBtn">📱 Read with this phone (NFC)</button>
+        <div class="read-status" id="readStatus"></div>
+
+        <div class="buttons">
+            <button type="button" class="cancel-btn" data-close="registerDialog">Cancel</button>
+            <button type="submit" class="primary-btn">Save card</button>
+        </div>
+    </form>
+</dialog>
+
+
+<!-- PIN -->
+
+<dialog id="pinDialog">
+    <form method="POST" id="pinForm" autocomplete="off">
+        <h3>🔢 Customer PIN</h3>
+        <p class="dsub" id="pinName"></p>
+
+        <div class="field">
+            <label for="pin">New PIN <span class="help">(4 to 8 digits)</span></label>
+            <input type="password" name="pin" id="pin" inputmode="numeric"
+                   pattern="[0-9]{4,8}" maxlength="8" autocomplete="new-password" required>
+        </div>
+        <div class="field">
+            <label for="pin2">Repeat the PIN</label>
+            <input type="password" name="pin2" id="pin2" inputmode="numeric"
+                   pattern="[0-9]{4,8}" maxlength="8" autocomplete="new-password" required>
+        </div>
+
+        <div class="buttons">
+            <button type="button" class="cancel-btn" data-close="pinDialog">Cancel</button>
+            <button type="submit" class="primary-btn">Save PIN</button>
+        </div>
+    </form>
+</dialog>
+
+
+<script>
+
+/* ---------- Search ---------- */
+
+const rows = Array.from(document.querySelectorAll("#rows tr[data-search]"));
+const search = document.getElementById("search");
+const noMatch = document.getElementById("noMatch");
+
+search.addEventListener("input", function () {
+    const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let visible = 0;
+
+    rows.forEach(function (row) {
+        const text = row.dataset.search || "";
+        const show = words.every(function (w) { return text.indexOf(w) !== -1; });
+        row.style.display = show ? "" : "none";
+        if (show) { visible++; }
+    });
+
+    noMatch.style.display = (rows.length > 0 && visible === 0) ? "block" : "none";
+});
+
+
+/* ---------- Dialogs ---------- */
+
+const uidInput = document.getElementById("uidInput");
+const readStatus = document.getElementById("readStatus");
+const registerForm = document.getElementById("registerForm");
+
+function setStatus(text, kind) {
+    readStatus.textContent = text;
+    readStatus.className = "read-status" + (kind ? " " + kind : "");
+}
+
+document.querySelectorAll("[data-register]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+        registerForm.action = "/card_register/" + btn.dataset.register;
+        document.getElementById("registerName").textContent = btn.dataset.name;
+        uidInput.value = "";
+        setStatus("", "");
+        document.getElementById("registerDialog").showModal();
+        uidInput.focus();
+    });
+});
+
+document.querySelectorAll("[data-pin]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+        document.getElementById("pinForm").action = "/card_pin/" + btn.dataset.pin;
+        document.getElementById("pinName").textContent = btn.dataset.name;
+        document.getElementById("pin").value = "";
+        document.getElementById("pin2").value = "";
+        document.getElementById("pinDialog").showModal();
+        document.getElementById("pin").focus();
+    });
+});
+
+document.querySelectorAll("[data-close]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+        document.getElementById(btn.dataset.close).close();
+    });
+});
+
+
+/* ---------- A USB reader types the number and presses Enter ---------- */
+
+uidInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+        e.preventDefault();
+        if (uidInput.value.trim()) {
+            setStatus("✅ Card read. Press Save card.", "good");
+        }
+    }
+});
+
+
+/* ---------- Phone NFC (Chrome on Android only) ---------- */
+
+document.getElementById("nfcBtn").addEventListener("click", async function () {
+    if (!("NDEFReader" in window)) {
+        setStatus("Phone NFC only works in Chrome on Android. Use a USB reader instead.", "bad");
+        return;
+    }
+
+    try {
+        const reader = new NDEFReader();
+        const stop = new AbortController();
+
+        await reader.scan({ signal: stop.signal });
+        setStatus("📱 Hold the card on the back of the phone...", "");
+
+        reader.onreading = function (event) {
+            stop.abort();
+            uidInput.value = event.serialNumber || "";
+            setStatus(
+                uidInput.value ? "✅ Card read. Press Save card." : "This card has no readable number.",
+                uidInput.value ? "good" : "bad"
+            );
+        };
+
+        reader.onreadingerror = function () {
+            setStatus("Could not read this card. Try again.", "bad");
+        };
+    } catch (err) {
+        setStatus("NFC could not start: " + err.message, "bad");
+    }
+});
+
+
+/* ---------- Stop double taps ---------- */
+
+document.querySelectorAll("dialog form").forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+        if (form.dataset.busy === "1") {
+            e.preventDefault();
+            return;
+        }
+        form.dataset.busy = "1";
+        const btn = form.querySelector("button[type=submit]");
+        if (btn) { btn.disabled = true; }
+    });
+});
+
+</script>
+
+</body>
+</html>
