@@ -222,6 +222,18 @@ def init_db():
                 )
             """)
             cur.execute("""
+                CREATE TABLE IF NOT EXISTS wash_types (
+                    id SERIAL PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    price NUMERIC(8, 2) NOT NULL,
+                    active BOOLEAN NOT NULL DEFAULT TRUE
+                )
+            """)
+            cur.execute(
+                "ALTER TABLE daily_closings "
+                "ADD COLUMN IF NOT EXISTS carwash_sales NUMERIC DEFAULT 0"
+            )
+            cur.execute("""
                 CREATE TABLE IF NOT EXISTS app_settings (
                     key TEXT PRIMARY KEY,
                     value TEXT
@@ -414,6 +426,42 @@ def check_card(cur, uid, customer_id, pin, is_payment):
 
     LOGIN_ATTEMPTS.pop(key, None)
     return None
+
+
+def normalize_plate(text):
+    """Car plates are kept in capitals without spaces or dashes."""
+    return re.sub(r"[^0-9A-Za-z]", "", text or "").upper()[:12]
+
+
+def credit_problem(cur, customer_id, customer_name, credit_limit, amount):
+    """Returns a message if this charge goes over the credit limit."""
+    limit = D(credit_limit)
+    if limit <= 0:
+        return None
+
+    cur.execute("""
+        SELECT COALESCE(SUM(amount), 0) AS balance
+        FROM transactions
+        WHERE customer_id = %s AND COALESCE(voided, FALSE) = FALSE
+    """, (customer_id,))
+    balance = D(cur.fetchone()["balance"])
+
+    if balance + amount > limit:
+        return (
+            f"Credit limit exceeded for {html_escape(customer_name)}. "
+            f"Balance: {balance:.2f}, limit: {limit:.2f}, "
+            f"this charge: {amount:.2f}. "
+            f'<a href="{url_for("index")}">Back</a>'
+        )
+    return None
+
+
+def redirect_back(default_endpoint):
+    """Goes back to the page the form came from (only pages of this site)."""
+    target = request.form.get("next") or ""
+    if target.startswith("/") and not target.startswith("//"):
+        return redirect(target)
+    return redirect(url_for(default_endpoint))
 
 
 def build_pdf(elements, filename, **doc_kwargs):
@@ -694,12 +742,20 @@ def index():
         """)
         balances = cur.fetchall()
 
+        cur.execute("""
+            SELECT id, name, price FROM wash_types
+            WHERE COALESCE(active, TRUE) = TRUE
+            ORDER BY price, name
+        """)
+        wash_types = cur.fetchall()
+
     return render_template(
         "index.html",
         customers=customers,
         accessories=accessories,
         transactions=transactions,
         balances=balances,
+        wash_types=wash_types,
         batch=batch,
     )
 
@@ -859,22 +915,12 @@ def charge():
                     return html_escape(problem), 403
 
             # Credit limit (0 = no limit). Payments are always allowed.
-            limit = D(customer["credit_limit"])
-            if not is_payment and limit > 0:
-                cur.execute("""
-                    SELECT COALESCE(SUM(amount), 0) AS balance
-                    FROM transactions
-                    WHERE customer_id = %s AND COALESCE(voided, FALSE) = FALSE
-                """, (customer_id,))
-                balance = D(cur.fetchone()["balance"])
-                if balance + amount > limit:
-                    return (
-                        f"Credit limit exceeded for {html_escape(customer_name)}. "
-                        f"Balance: {balance:.2f}, limit: {limit:.2f}, "
-                        f"this charge: {amount:.2f}. "
-                        f'<a href="{url_for("index")}">Back</a>',
-                        400,
-                    )
+            if not is_payment:
+                too_much = credit_problem(
+                    cur, customer_id, customer_name, customer["credit_limit"], amount
+                )
+                if too_much:
+                    return too_much, 400
 
         signed = -amount if is_payment else amount
 
@@ -941,7 +987,7 @@ def void_transaction(transaction_id):
                         f"Transaction #{transaction_id}",
                     )
 
-    return redirect(url_for("index"))
+    return redirect_back("index")
 
 
 @app.route("/transactions")
@@ -1355,7 +1401,17 @@ def end_day():
         """, (today,))
         customer_payments = abs(cur.fetchone()["total"])
 
-        total_sales = accessories_sales + customer_charges
+        # Car washes paid in cash (washes on a customer account are already
+        # inside the customer charges above)
+        cur.execute("""
+            SELECT COALESCE(SUM(amount), 0) AS total
+            FROM transactions
+            WHERE DATE(date) = %s AND type = 'Car Wash' AND customer_id IS NULL
+              AND COALESCE(voided, FALSE) = FALSE
+        """, (today,))
+        carwash_sales = cur.fetchone()["total"]
+
+        total_sales = accessories_sales + customer_charges + carwash_sales
 
         cur.execute("SELECT 1 FROM daily_closings WHERE day = %s", (today,))
         already_closed = cur.fetchone() is not None
@@ -1363,10 +1419,11 @@ def end_day():
         cur.execute("""
             INSERT INTO daily_closings
                 (day, accessories_sales, customer_charges, customer_payments,
-                 total_sales, closed_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
+                 total_sales, closed_at, carwash_sales)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (day)
             DO UPDATE SET
+                carwash_sales = EXCLUDED.carwash_sales,
                 accessories_sales = EXCLUDED.accessories_sales,
                 customer_charges = EXCLUDED.customer_charges,
                 customer_payments = EXCLUDED.customer_payments,
@@ -1374,7 +1431,7 @@ def end_day():
                 closed_at = EXCLUDED.closed_at
         """, (
             today, accessories_sales, customer_charges, customer_payments,
-            total_sales, now_local(),
+            total_sales, now_local(), carwash_sales,
         ))
 
         # Only the first close of the day starts a new batch, so pressing
@@ -2051,6 +2108,223 @@ def card_remove(customer_id):
         log_card(cur, customer_id, row["name"], "Card removed")
     flash(f'Card removed from {row["name"]}.')
     return redirect(url_for("cards_page"))
+
+
+# ---------------------------------------------------------------------------
+# Car wash
+# ---------------------------------------------------------------------------
+
+@app.route("/carwash")
+def carwash_page():
+    plate_search = normalize_plate(request.args.get("plate"))
+    today = today_local()
+    month = today.strftime("%Y-%m")
+
+    with db() as cur:
+        cur.execute("""
+            SELECT id, name, price FROM wash_types
+            WHERE COALESCE(active, TRUE) = TRUE
+            ORDER BY price, name
+        """)
+        wash_types = cur.fetchall()
+
+        cur.execute("""
+            SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total
+            FROM transactions
+            WHERE type = 'Car Wash' AND DATE(date) = %s
+              AND COALESCE(voided, FALSE) = FALSE
+        """, (today,))
+        today_row = cur.fetchone()
+
+        cur.execute("""
+            SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total
+            FROM transactions
+            WHERE type = 'Car Wash' AND TO_CHAR(date, 'YYYY-MM') = %s
+              AND COALESCE(voided, FALSE) = FALSE
+        """, (month,))
+        month_row = cur.fetchone()
+
+        cur.execute("""
+            SELECT item, COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total
+            FROM transactions
+            WHERE type = 'Car Wash' AND TO_CHAR(date, 'YYYY-MM') = %s
+              AND COALESCE(voided, FALSE) = FALSE
+            GROUP BY item
+            ORDER BY n DESC
+        """, (month,))
+        by_type = cur.fetchall()
+
+        sql = """
+            SELECT t.id, t.date, t.item, t.amount, t.car_reg,
+                   c.name AS customer_name
+            FROM transactions t
+            LEFT JOIN customers c ON c.id = t.customer_id
+            WHERE t.type = 'Car Wash' AND COALESCE(t.voided, FALSE) = FALSE
+        """
+        params = []
+        if plate_search:
+            sql += " AND UPPER(t.car_reg) LIKE %s"
+            params.append("%" + plate_search + "%")
+        sql += " ORDER BY t.id DESC LIMIT 100"
+        cur.execute(sql, params)
+        washes = cur.fetchall()
+
+    return render_template(
+        "carwash.html",
+        wash_types=wash_types,
+        today_count=today_row["n"],
+        today_total=money(today_row["total"]),
+        month_count=month_row["n"],
+        month_total=money(month_row["total"]),
+        by_type=by_type,
+        washes=washes,
+        plate_search=plate_search,
+    )
+
+
+def read_wash_type_form():
+    name = " ".join((request.form.get("name") or "").split())[:60]
+    price = round(D(request.form.get("price")), 2)
+    errors = []
+    if not name:
+        errors.append("Enter the name of the wash.")
+    if price <= 0 or price >= 1000:
+        errors.append("Enter a price, for example 8.50.")
+    return name, price, errors
+
+
+@app.route("/carwash_type_add", methods=["POST"])
+def carwash_type_add():
+    name, price, errors = read_wash_type_form()
+    if errors:
+        flash(" ".join(errors), "error")
+        return redirect(url_for("carwash_page"))
+
+    with db() as cur:
+        cur.execute("""
+            SELECT 1 FROM wash_types
+            WHERE COALESCE(active, TRUE) = TRUE AND LOWER(name) = LOWER(%s)
+        """, (name,))
+        if cur.fetchone():
+            flash(f'"{name}" already exists.', "error")
+            return redirect(url_for("carwash_page"))
+
+        cur.execute(
+            "INSERT INTO wash_types (name, price) VALUES (%s, %s)", (name, price)
+        )
+
+    flash(f'Wash "{name}" added.')
+    return redirect(url_for("carwash_page"))
+
+
+@app.route("/carwash_type_edit/<int:type_id>", methods=["POST"])
+def carwash_type_edit(type_id):
+    name, price, errors = read_wash_type_form()
+    if errors:
+        flash(" ".join(errors), "error")
+        return redirect(url_for("carwash_page"))
+
+    with db() as cur:
+        cur.execute("""
+            SELECT 1 FROM wash_types
+            WHERE COALESCE(active, TRUE) = TRUE AND LOWER(name) = LOWER(%s)
+              AND id <> %s
+        """, (name, type_id))
+        if cur.fetchone():
+            flash(f'"{name}" already exists.', "error")
+            return redirect(url_for("carwash_page"))
+
+        cur.execute(
+            "UPDATE wash_types SET name = %s, price = %s WHERE id = %s",
+            (name, price, type_id),
+        )
+
+    flash("Wash updated. The new price counts for new washes only.")
+    return redirect(url_for("carwash_page"))
+
+
+@app.route("/carwash_type_remove/<int:type_id>", methods=["POST"])
+def carwash_type_remove(type_id):
+    with db() as cur:
+        cur.execute("UPDATE wash_types SET active = FALSE WHERE id = %s", (type_id,))
+    flash("Wash removed from the list. Old washes are kept.")
+    return redirect(url_for("carwash_page"))
+
+
+@app.route("/carwash_sale", methods=["POST"])
+def carwash_sale():
+    wash_id = to_int(request.form.get("wash_type"), default=0)
+    plate = normalize_plate(request.form.get("plate"))
+    pay = request.form.get("pay")
+    customer_id = request.form.get("customer_id") or None
+    card_uid = normalize_uid(request.form.get("card_uid"))
+    card_pin = request.form.get("card_pin") or ""
+
+    if len(plate) < 2:
+        return "Please enter the car registration plate.", 400
+
+    with db() as cur:
+        cur.execute("""
+            SELECT name, price FROM wash_types
+            WHERE id = %s AND COALESCE(active, TRUE) = TRUE
+        """, (wash_id,))
+        wash = cur.fetchone()
+        if not wash:
+            return "Wash type not found.", 404
+
+        price = D(wash["price"])
+        customer_name = "Cash Sale"
+
+        if pay == "account":
+            if not customer_id:
+                return "Please choose the customer.", 400
+
+            cur.execute("""
+                SELECT name, credit_limit FROM customers
+                WHERE id = %s AND COALESCE(active, TRUE) = TRUE
+            """, (customer_id,))
+            customer = cur.fetchone()
+            if not customer:
+                return "Customer not found.", 404
+            customer_name = customer["name"] or ""
+
+            if card_uid:
+                problem = check_card(cur, card_uid, customer_id, card_pin, False)
+                if problem:
+                    return html_escape(problem), 403
+
+            too_much = credit_problem(
+                cur, customer_id, customer_name, customer["credit_limit"], price
+            )
+            if too_much:
+                return too_much, 400
+        else:
+            customer_id = None
+            card_uid = ""
+
+        cur.execute("""
+            INSERT INTO transactions (customer_id, type, item, amount, car_reg, date)
+            VALUES (%s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (customer_id, "Car Wash", wash["name"], price, plate, now_local()))
+        transaction_id = cur.fetchone()[0]
+
+        cur.execute("""
+            INSERT INTO receipts
+                (transaction_id, receipt_type, customer_name, item, amount,
+                 created_at, vat_rate)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (
+            transaction_id, "Car Wash", customer_name,
+            f"{wash['name']} - {plate}", price, now_local(), vat_percent(),
+        ))
+        receipt_id = cur.fetchone()[0]
+
+        if card_uid and customer_id:
+            log_card(cur, customer_id, customer_name, "Card charge", f"Car Wash {price}")
+
+    return redirect(url_for("receipt_pdf", receipt_id=receipt_id))
 
 
 # ---------------------------------------------------------------------------
