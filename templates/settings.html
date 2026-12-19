@@ -90,6 +90,12 @@
             border: 1px solid #b7e6c9;
         }
 
+        .notice.error {
+            background: #fff1f1;
+            color: #a02020;
+            border-color: #f3b8b8;
+        }
+
         .error-box {
             padding: 14px 18px;
             border-radius: 10px;
@@ -250,9 +256,9 @@
         <a href="/reports">📊 Reports</a>
     </div>
 
-    {% with messages = get_flashed_messages() %}
-        {% for m in messages %}
-            <div class="notice">{{ m }}</div>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, m in messages %}
+            <div class="notice {% if category == 'error' %}error{% endif %}">{{ m }}</div>
         {% endfor %}
     {% endwith %}
 
@@ -390,9 +396,81 @@
         </div>
 
 
+        <!-- CUSTOMER CARDS -->
+
+        <div class="card">
+            <h2>💳 Customer cards</h2>
+            <p class="sub">
+                Customers can tap an NFC card to be charged.
+                <a href="/cards" style="color:#1769dc;font-weight:700;">Manage cards →</a>
+            </p>
+
+            <label style="display:flex;gap:10px;align-items:flex-start;font-weight:400;cursor:pointer;">
+                <input type="checkbox" name="card_require_pin" value="yes"
+                       {% if values.card_require_pin == 'yes' %}checked{% endif %}
+                       style="width:22px;height:22px;margin-top:2px;flex-shrink:0;">
+                <span>
+                    <strong>Always require a PIN for card charges.</strong><br>
+                    <span class="help">
+                        A customer without a PIN cannot be charged by card until a PIN is set.
+                        Payments (money received) never need a PIN.
+                    </span>
+                </span>
+            </label>
+        </div>
+
+
         <button type="submit" class="save-btn" id="saveBtn">💾 Save Settings</button>
 
     </form>
+
+
+    <!-- PASSWORD -->
+
+    <div class="card" style="margin-top:22px;">
+        <h2>🔒 Password</h2>
+        <p class="sub">
+            Change the password used to log in to the POS. It needs at least 6
+            characters. Devices that are already logged in stay logged in until
+            they press Logout.
+        </p>
+
+        <form method="POST" action="/change_password" id="passwordForm" autocomplete="off">
+
+            <label for="current_password">Current password</label>
+            <input type="password" id="current_password" name="current_password"
+                   autocomplete="current-password" required>
+
+            <div class="row">
+                <div>
+                    <label for="new_password">New password</label>
+                    <input type="password" id="new_password" name="new_password"
+                           autocomplete="new-password" minlength="6" maxlength="100" required>
+                </div>
+                <div>
+                    <label for="confirm_password">Repeat the new password</label>
+                    <input type="password" id="confirm_password" name="confirm_password"
+                           autocomplete="new-password" minlength="6" maxlength="100" required>
+                </div>
+            </div>
+
+            <label style="display:flex;gap:10px;align-items:center;font-weight:400;cursor:pointer;">
+                <input type="checkbox" id="showPasswords" style="width:20px;height:20px;">
+                Show the passwords
+            </label>
+
+            <div class="warning">
+                Write the new password down in a safe place. If it is lost, it
+                can only be reset from the database.
+            </div>
+
+            <button type="submit" class="save-btn" id="passwordBtn"
+                    style="background:#1769dc;margin-top:18px;">
+                🔑 Change Password
+            </button>
+
+        </form>
+    </div>
 
     <div class="footer">
         © 2026 {{ biz.company_name }} — All Rights Reserved
@@ -439,6 +517,29 @@ document.querySelectorAll("#settingsForm input").forEach(function (input) {
 });
 updatePreview();
 
+
+// Show / hide the typed passwords
+document.getElementById("showPasswords").addEventListener("change", function (e) {
+    ["current_password", "new_password", "confirm_password"].forEach(function (id) {
+        document.getElementById(id).type = e.target.checked ? "text" : "password";
+    });
+});
+
+const passwordForm = document.getElementById("passwordForm");
+passwordForm.addEventListener("submit", function (e) {
+    if (passwordForm.dataset.busy === "1") {
+        e.preventDefault();
+        return;
+    }
+    if (document.getElementById("new_password").value !==
+        document.getElementById("confirm_password").value) {
+        e.preventDefault();
+        alert("The two new passwords are not the same.");
+        return;
+    }
+    passwordForm.dataset.busy = "1";
+    document.getElementById("passwordBtn").disabled = true;
+});
 
 const form = document.getElementById("settingsForm");
 const saveBtn = document.getElementById("saveBtn");
