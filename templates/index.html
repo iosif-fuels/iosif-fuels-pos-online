@@ -335,6 +335,81 @@
         .tap-status.good { color: #198754; }
         .tap-status.bad { color: #c62828; }
 
+        .wash-buttons {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 10px;
+            margin-bottom: 14px;
+        }
+
+        .wash-btn {
+            border: 2px solid #cfe0f5;
+            background: #f3f8ff;
+            color: #143c72;
+            border-radius: 12px;
+            padding: 14px 10px;
+            font-size: 15px;
+            font-weight: 800;
+            cursor: pointer;
+            text-align: center;
+        }
+
+        .wash-btn span {
+            display: block;
+            margin-top: 5px;
+            font-size: 18px;
+            color: #198754;
+        }
+
+        .wash-btn.picked {
+            background: #1677e8;
+            border-color: #1677e8;
+            color: white;
+        }
+
+        .wash-btn.picked span { color: white; }
+
+        .pay-toggle {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .pay-toggle label {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            border: 2px solid #d9e1ec;
+            border-radius: 10px;
+            padding: 12px;
+            font-weight: 800;
+            font-size: 15px;
+            cursor: pointer;
+        }
+
+        .pay-toggle input {
+            width: auto !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
+
+        .pay-toggle label:has(input:checked) {
+            border-color: #1677e8;
+            background: #eef5ff;
+        }
+
+        .wash-total {
+            font-size: 16px;
+            font-weight: 800;
+            color: #143c72;
+            margin: 2px 0 12px;
+            min-height: 22px;
+        }
+
+        .wash-total.bad { color: #c62828; }
+
         .customer-note {
             font-size: 13px;
             font-weight: 700;
@@ -665,6 +740,11 @@
                 <span class="nav-text">Fuel Stock</span>
             </a>
 
+            <a href="/carwash">
+                <span class="nav-icon">🚿</span>
+                <span class="nav-text">Car Wash</span>
+            </a>
+
             <a href="/products">
                 <span class="nav-icon">🏷️</span>
                 <span class="nav-text">Products</span>
@@ -947,6 +1027,102 @@
             </div>
 
 
+            <!-- CAR WASH -->
+
+            <div class="card" id="carwash" style="margin-bottom:24px;">
+
+                <h2>🚿 Car Wash</h2>
+
+                {% if wash_types %}
+
+                <form method="POST" action="/carwash_sale" target="_blank"
+                      autocomplete="off" id="washForm"
+                      data-symbol="{{ biz.currency_symbol }}">
+
+                    <div class="wash-buttons">
+                        {% for w in wash_types %}
+                        <button type="button" class="wash-btn"
+                                data-id="{{ w.id }}"
+                                data-name="{{ w.name }}"
+                                data-price="{{ '%.2f'|format(w.price) }}">
+                            {{ w.name }}
+                            <span>{{ biz.currency_symbol }}{{ "%.2f"|format(w.price) }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+
+                    <input type="hidden" name="wash_type" id="washType">
+
+                    <input name="plate"
+                           id="washPlate"
+                           maxlength="14"
+                           autocapitalize="characters"
+                           placeholder="🚗 Car registration plate"
+                           oninput="this.value = this.value.toUpperCase()"
+                           required>
+
+                    <div class="pay-toggle">
+                        <label><input type="radio" name="pay" value="cash" checked> 💵 Cash</label>
+                        <label><input type="radio" name="pay" value="account"> 📒 Customer account</label>
+                    </div>
+
+                    <div id="washAccount" style="display:none;">
+
+                        <input type="search"
+                               id="washSearch"
+                               placeholder="🔍 Search customer name or phone"
+                               autocomplete="off">
+
+                        <select name="customer_id" id="washCustomer">
+                            {% for b in balances %}
+                            <option value="{{ b.id }}"
+                                    data-search="{{ ((b.name or '') ~ ' ' ~ (b.phone or ''))|lower }}">
+                                {{ b.name }}{% if b.phone %} - {{ b.phone }}{% endif %}
+                            </option>
+                            {% endfor %}
+                        </select>
+
+                        <input type="hidden" name="card_uid" id="washCardUid">
+
+                        <input type="password"
+                               name="card_pin"
+                               id="washPin"
+                               inputmode="numeric"
+                               maxlength="8"
+                               autocomplete="off"
+                               placeholder="🔒 Customer PIN"
+                               style="display:none;">
+                    </div>
+
+                    <div class="wash-total" id="washTotal">Choose a wash</div>
+
+                    <button type="submit" class="sell-button" id="washBtn">
+                        🚿 Sell Wash
+                    </button>
+
+                </form>
+
+                {% else %}
+
+                <p style="color:#7b8797;margin:0 0 14px;">
+                    No wash types yet. Add them first (name and price).
+                </p>
+
+                <a href="/carwash" class="primary-button"
+                   style="display:block;text-align:center;">
+                    Set up the car wash
+                </a>
+
+                {% endif %}
+
+                <a href="/carwash" class="link-blue"
+                   style="display:inline-block;margin-top:14px;">
+                    Prices, plate search and washes done →
+                </a>
+
+            </div>
+
+
             <!-- QUICK ACTIONS -->
 
             <div class="quick-section">
@@ -1073,6 +1249,11 @@
                     <div class="info-row">
                         <span>Fuel Stock</span>
                         <a href="/fuel_stock" class="link-blue">Open →</a>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Car Wash</span>
+                        <a href="/carwash" class="link-blue">Open →</a>
                     </div>
 
                     <div class="info-row">
@@ -1263,6 +1444,7 @@ const cardPin = document.getElementById("cardPin");
 const tapStatus = document.getElementById("tapStatus");
 const nfcBtn = document.getElementById("nfcBtn");
 let cardCustomerId = null;
+let lastCard = null;
 
 function setTapStatus(text, kind) {
     tapStatus.textContent = text;
@@ -1274,6 +1456,7 @@ function clearCard() {
     cardPin.value = "";
     cardPin.style.display = "none";
     cardCustomerId = null;
+    lastCard = null;
 }
 
 async function lookupCard(raw) {
@@ -1319,6 +1502,8 @@ async function lookupCard(raw) {
     updateCustomerNote();
     cardUid.value = data.uid;
     cardCustomerId = String(data.id);
+    lastCard = { uid: data.uid, id: String(data.id), needsPin: !!data.needs_pin };
+    applyCardToWash();
 
     let text = "✅ " + data.name + "  |  Balance €" + Number(data.balance).toFixed(2);
     if (data.limit > 0) { text += "  |  Limit €" + Number(data.limit).toFixed(2); }
@@ -1396,6 +1581,128 @@ document.getElementById("chargeForm").addEventListener("submit", function (e) {
 // Ready for the next tap
 if (!window.matchMedia("(pointer: coarse)").matches) {
     cardInput.focus();
+}
+
+
+/* ---------- Car wash ---------- */
+
+const washForm = document.getElementById("washForm");
+const washType = document.getElementById("washType");
+const washPlate = document.getElementById("washPlate");
+const washTotal = document.getElementById("washTotal");
+const washAccount = document.getElementById("washAccount");
+const washSearch = document.getElementById("washSearch");
+const washCustomer = document.getElementById("washCustomer");
+const washCardUid = document.getElementById("washCardUid");
+const washPin = document.getElementById("washPin");
+const allWashCustomers = washForm ? Array.from(washCustomer.options) : [];
+
+function washMessage(text, bad) {
+    washTotal.textContent = text;
+    washTotal.className = "wash-total" + (bad ? " bad" : "");
+}
+
+function filterWashCustomers() {
+    if (!washForm) { return; }
+
+    washCustomer.innerHTML = "";
+
+    const matches = allWashCustomers.filter(function (o) {
+        return matchesSearch(o.dataset.search || "", washSearch.value);
+    });
+
+    if (matches.length === 0) {
+        const none = document.createElement("option");
+        none.value = "";
+        none.textContent = "No customer found";
+        none.disabled = true;
+        none.selected = true;
+        washCustomer.appendChild(none);
+    } else {
+        matches.forEach(function (o) { washCustomer.appendChild(o); });
+        washCustomer.selectedIndex = 0;
+    }
+}
+
+// A tapped card fills the car wash customer too (when paying by account)
+function applyCardToWash() {
+    if (!washForm || !lastCard) { return; }
+    if (washForm.elements["pay"].value !== "account") { return; }
+
+    washSearch.value = "";
+    filterWashCustomers();
+    washCustomer.value = lastCard.id;
+
+    if (washCustomer.value === lastCard.id) {
+        washCardUid.value = lastCard.uid;
+        washPin.style.display = lastCard.needsPin ? "block" : "none";
+        washPin.value = "";
+        if (lastCard.needsPin) { washPin.focus(); }
+    }
+}
+
+if (washForm) {
+
+    document.querySelectorAll(".wash-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            washType.value = btn.dataset.id;
+            document.querySelectorAll(".wash-btn").forEach(function (b) {
+                b.classList.toggle("picked", b === btn);
+            });
+            washMessage(btn.dataset.name + "  -  " + washForm.dataset.symbol + btn.dataset.price, false);
+            washPlate.focus();
+        });
+    });
+
+    washForm.querySelectorAll('input[name="pay"]').forEach(function (radio) {
+        radio.addEventListener("change", function () {
+            const account = washForm.elements["pay"].value === "account";
+            washAccount.style.display = account ? "block" : "none";
+
+            if (account) {
+                applyCardToWash();
+            } else {
+                washCardUid.value = "";
+                washPin.value = "";
+                washPin.style.display = "none";
+            }
+        });
+    });
+
+    washSearch.addEventListener("input", filterWashCustomers);
+    blockEnter(washSearch);
+
+    // Choosing another customer by hand forgets the card
+    washCustomer.addEventListener("change", function () {
+        if (!lastCard || washCustomer.value !== lastCard.id) {
+            washCardUid.value = "";
+            washPin.value = "";
+            washPin.style.display = "none";
+        }
+    });
+
+    // Check everything before sending
+    washForm.addEventListener("submit", function (e) {
+        const plate = washPlate.value.replace(/[^0-9A-Za-z]/g, "");
+        const account = washForm.elements["pay"].value === "account";
+        let problem = "";
+
+        if (!washType.value) {
+            problem = "Choose the wash first.";
+        } else if (plate.length < 2) {
+            problem = "Enter the car registration plate.";
+        } else if (account && !washCustomer.value) {
+            problem = "Choose the customer.";
+        } else if (account && washPin.style.display !== "none" && !washPin.value) {
+            problem = "Enter the customer PIN.";
+        }
+
+        if (problem) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            washMessage(problem, true);
+        }
+    });
 }
 
 
@@ -1514,6 +1821,7 @@ function lockAndRefresh(formId) {
 
 lockAndRefresh("chargeForm");
 lockAndRefresh("sellForm");
+if (document.getElementById("washForm")) { lockAndRefresh("washForm"); }
 
 </script>
 
