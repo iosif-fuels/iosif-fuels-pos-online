@@ -1,6 +1,7 @@
 import hmac
 import os
 import re
+import time
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -10,10 +11,11 @@ from xml.sax.saxutils import escape as xml_escape
 import psycopg2
 import psycopg2.extras
 from flask import (
-    Flask, abort, flash, g, redirect, render_template, request, send_file,
-    session, url_for,
+    Flask, abort, flash, g, jsonify, redirect, render_template, request,
+    send_file, session, url_for,
 )
 from markupsafe import escape as html_escape
+from werkzeug.security import check_password_hash, generate_password_hash
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -30,7 +32,9 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "iosif_pos_secret_123")
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
-POS_PASSWORD = "1122"  # unchanged, as requested
+# Starting password. It is used only until a new one is saved on the
+# Settings page; after that the saved (hashed) password is used instead.
+POS_PASSWORD = "1122"
 
 DATABASE_URL = os.environ.get("DATABASE_URL")
 
@@ -56,6 +60,7 @@ DEFAULT_SETTINGS = {
     "currency_code": "EUR",
     "cashier_name": "IOSIF",
     "receipt_footer": "",
+    "card_require_pin": "no",
     "fuel_types": "\n".join([
         "Unleaded 95",
         "Unleaded 98",
@@ -166,6 +171,56 @@ def init_db():
                 "ALTER TABLE customers "
                 "ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE"
             )
+            cur.execute(
+                "ALTER TABLE accessories ADD COLUMN IF NOT EXISTS barcode TEXT"
+            )
+            cur.execute(
+                "ALTER TABLE accessories "
+                "ADD COLUMN IF NOT EXISTS min_qty INTEGER DEFAULT 0"
+            )
+            cur.execute(
+                "ALTER TABLE accessories "
+                "ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE"
+            )
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS stock_movements (
+                    id SERIAL PRIMARY KEY,
+                    accessory_id INTEGER,
+                    accessory_name TEXT,
+                    change_qty INTEGER NOT NULL,
+                    reason TEXT NOT NULL,
+                    note TEXT,
+                    created_at TIMESTAMP DEFAULT NOW()
+                )
+            """)
+            cur.execute(
+                "ALTER TABLE customers ADD COLUMN IF NOT EXISTS card_uid TEXT"
+            )
+            cur.execute(
+                "ALTER TABLE customers ADD COLUMN IF NOT EXISTS card_pin_hash TEXT"
+            )
+            cur.execute(
+                "ALTER TABLE customers "
+                "ADD COLUMN IF NOT EXISTS card_blocked BOOLEAN DEFAULT FALSE"
+            )
+            cur.execute(
+                "ALTER TABLE customers "
+                "ADD COLUMN IF NOT EXISTS card_registered_at TIMESTAMP"
+            )
+            cur.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS customers_card_uid_key
+                ON customers (card_uid) WHERE card_uid IS NOT NULL
+            """)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS card_log (
+                    id SERIAL PRIMARY KEY,
+                    customer_id INTEGER,
+                    customer_name TEXT,
+                    event TEXT NOT NULL,
+                    note TEXT,
+                    created_at TIMESTAMP DEFAULT NOW()
+                )
+            """)
             cur.execute("""
                 CREATE TABLE IF NOT EXISTS app_settings (
                     key TEXT PRIMARY KEY,
@@ -244,6 +299,121 @@ def inject_business():
     values = dict(get_settings())
     values["fuel_list"] = fuel_types_list()
     return {"biz": values}
+
+
+def to_int(value, default=0, minimum=0):
+    try:
+        number = int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(number, minimum)
+
+
+def log_stock(cur, accessory_id, name, change, reason, note=""):
+    """Writes one line in the stock history."""
+    if not change:
+        return
+    cur.execute("""
+        INSERT INTO stock_movements
+            (accessory_id, accessory_name, change_qty, reason, note, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s)
+    """, (accessory_id, name, change, reason, (note or "")[:200], now_local()))
+
+
+def product_conflict(cur, name, barcode, exclude_id=None):
+    """Returns a message if the name or barcode belongs to another product."""
+    sql = (
+        "SELECT name, barcode FROM accessories "
+        "WHERE COALESCE(active, TRUE) = TRUE AND (LOWER(name) = LOWER(%s)"
+    )
+    params = [name]
+    if barcode:
+        sql += " OR barcode = %s"
+        params.append(barcode)
+    sql += ")"
+    if exclude_id:
+        sql += " AND id <> %s"
+        params.append(exclude_id)
+    sql += " LIMIT 1"
+
+    cur.execute(sql, params)
+    row = cur.fetchone()
+    if not row:
+        return None
+    if (row["name"] or "").lower() == name.lower():
+        return f'A product named "{row["name"]}" already exists.'
+    return "That barcode is already used by another product."
+
+
+def read_product_form():
+    form = request.form
+    data = {
+        "name": " ".join((form.get("name") or "").split())[:80],
+        "barcode": (form.get("barcode") or "").strip()[:40],
+        "buy_price": D(form.get("buy_price")),
+        "sell_price": D(form.get("sell_price")),
+        "min_qty": to_int(form.get("min_qty")),
+    }
+    errors = []
+    if not data["name"]:
+        errors.append("Product name is required.")
+    if data["sell_price"] <= 0:
+        errors.append("Enter the sell price.")
+    if data["buy_price"] < 0:
+        errors.append("Buy price cannot be negative.")
+    return data, errors
+
+
+def normalize_uid(text):
+    """Card numbers from readers look different (04:A1:B2 or 04A1B2).
+    Keep only letters and digits, in capitals."""
+    return re.sub(r"[^0-9A-Za-z]", "", text or "").upper()[:40]
+
+
+def valid_uid(uid):
+    return 4 <= len(uid) <= 40
+
+
+def log_card(cur, customer_id, name, event, note=""):
+    cur.execute("""
+        INSERT INTO card_log (customer_id, customer_name, event, note, created_at)
+        VALUES (%s, %s, %s, %s, %s)
+    """, (customer_id, name, event, (note or "")[:200], now_local()))
+
+
+def check_card(cur, uid, customer_id, pin, is_payment):
+    """Returns a message if this card may NOT be used for this customer,
+    or None if everything is fine. Payments need no PIN."""
+    key = "card:" + uid
+    wait = login_wait(key)
+    if wait:
+        return wait_text(wait)
+
+    cur.execute("""
+        SELECT id, name, card_blocked, card_pin_hash
+        FROM customers
+        WHERE card_uid = %s AND COALESCE(active, TRUE) = TRUE
+    """, (uid,))
+    row = cur.fetchone()
+
+    if not row or str(row["id"]) != str(customer_id):
+        return "This card does not belong to the selected customer."
+
+    if row["card_blocked"]:
+        log_card(cur, row["id"], row["name"], "Blocked card used")
+        return "This card is blocked."
+
+    if not is_payment:
+        if row["card_pin_hash"]:
+            if not check_password_hash(row["card_pin_hash"], pin):
+                login_failed(key)
+                log_card(cur, row["id"], row["name"], "Wrong PIN")
+                return "Wrong PIN."
+        elif get_settings()["card_require_pin"] == "yes":
+            return "This customer has no PIN yet. Set one on the Cards page first."
+
+    LOGIN_ATTEMPTS.pop(key, None)
+    return None
 
 
 def build_pdf(elements, filename, **doc_kwargs):
@@ -363,15 +533,116 @@ def require_login():
         return redirect(url_for("login"))
 
 
+# Wrong-password limit: 5 wrong tries lock that device for 5 minutes.
+LOGIN_ATTEMPTS = {}
+MAX_LOGIN_FAILS = 5
+LOGIN_LOCK_SECONDS = 300
+LOGIN_FAIL_MEMORY = 900
+
+
+def login_key():
+    forwarded = request.headers.get("X-Forwarded-For", "")
+    return forwarded.split(",")[0].strip() or request.remote_addr or "unknown"
+
+
+def login_wait(key):
+    """Seconds this device still has to wait, or 0."""
+    entry = LOGIN_ATTEMPTS.get(key)
+    if not entry:
+        return 0
+    fails, locked_until, last = entry
+    now = time.time()
+    if locked_until and now < locked_until:
+        return int(locked_until - now) + 1
+    if locked_until or now - last > LOGIN_FAIL_MEMORY:
+        LOGIN_ATTEMPTS.pop(key, None)
+    return 0
+
+
+def login_failed(key):
+    if len(LOGIN_ATTEMPTS) > 1000:
+        LOGIN_ATTEMPTS.clear()
+    fails = (LOGIN_ATTEMPTS.get(key) or (0, 0, 0))[0] + 1
+    now = time.time()
+    locked_until = now + LOGIN_LOCK_SECONDS if fails >= MAX_LOGIN_FAILS else 0
+    LOGIN_ATTEMPTS[key] = (fails, locked_until, now)
+
+
+def wait_text(seconds):
+    minutes = -(-seconds // 60)
+    return f"Too many wrong tries. Please wait {minutes} minute{'s' if minutes != 1 else ''}."
+
+
+def verify_password(password):
+    """True if the password is right. Until a new password is saved on the
+    Settings page, the starting password from the code is used."""
+    try:
+        with db() as cur:
+            cur.execute("SELECT value FROM app_settings WHERE key = 'password_hash'")
+            row = cur.fetchone()
+    except Exception as exc:
+        app.logger.warning("Password check failed: %s", exc)
+        return False
+
+    if row and row["value"]:
+        return check_password_hash(row["value"], password)
+    return hmac.compare_digest(password.encode(), POS_PASSWORD.encode())
+
+
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
+        key = login_key()
+        wait = login_wait(key)
+        if wait:
+            return render_template("login.html", error=wait_text(wait))
+
         password = request.form.get("password", "")
-        if hmac.compare_digest(password.encode(), POS_PASSWORD.encode()):
+        if verify_password(password):
+            LOGIN_ATTEMPTS.pop(key, None)
             session["logged_in"] = True
             return redirect(url_for("index"))
+
+        login_failed(key)
         return render_template("login.html", error="Wrong password")
     return render_template("login.html")
+
+
+@app.route("/change_password", methods=["POST"])
+def change_password():
+    current = request.form.get("current_password") or ""
+    new = request.form.get("new_password") or ""
+    confirm = request.form.get("confirm_password") or ""
+
+    key = login_key()
+    wait = login_wait(key)
+    if wait:
+        flash(wait_text(wait), "error")
+        return redirect(url_for("settings_page"))
+
+    if not verify_password(current):
+        login_failed(key)
+        flash("The current password is wrong. Nothing was changed.", "error")
+        return redirect(url_for("settings_page"))
+
+    if len(new) < 6:
+        flash("The new password must have at least 6 characters.", "error")
+    elif len(new) > 100:
+        flash("The new password is too long (max 100 characters).", "error")
+    elif new != confirm:
+        flash("The two new passwords are not the same.", "error")
+    elif new == current:
+        flash("The new password must be different from the current one.", "error")
+    else:
+        with db() as cur:
+            cur.execute("""
+                INSERT INTO app_settings (key, value) VALUES ('password_hash', %s)
+                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+            """, (generate_password_hash(new),))
+        LOGIN_ATTEMPTS.pop(key, None)
+        flash("Password changed. Use the new password the next time you log in.")
+
+    return redirect(url_for("settings_page"))
 
 
 @app.route("/logout")
@@ -397,7 +668,7 @@ def index():
         """)
         customers = cur.fetchall()
 
-        cur.execute("SELECT * FROM accessories ORDER BY name")
+        cur.execute("SELECT * FROM accessories WHERE COALESCE(active, TRUE) = TRUE ORDER BY name")
         accessories = cur.fetchall()
 
         cur.execute("""
@@ -509,9 +780,12 @@ def delete_customer(customer_id):
     # Soft delete: the customer disappears from lists, but every
     # transaction stays in the database for reports and the accounts.
     with db() as cur:
-        cur.execute(
-            "UPDATE customers SET active = FALSE WHERE id = %s", (customer_id,)
-        )
+        cur.execute("""
+            UPDATE customers
+            SET active = FALSE, card_uid = NULL, card_pin_hash = NULL,
+                card_blocked = FALSE
+            WHERE id = %s
+        """, (customer_id,))
     flash("Customer removed (history kept)")
     return redirect(url_for("customers"))
 
@@ -562,6 +836,8 @@ def charge():
         return "Please enter a valid amount greater than zero.", 400
 
     is_payment = trans_type == "Payment"
+    card_uid = normalize_uid(request.form.get("card_uid"))
+    card_pin = request.form.get("card_pin") or ""
 
     with db() as cur:
         customer_name = "Cash Sale"
@@ -575,6 +851,12 @@ def charge():
             if not customer:
                 return "Customer not found.", 404
             customer_name = customer["name"] or ""
+
+            # Paid with a customer card: the card (and PIN) must be right.
+            if card_uid:
+                problem = check_card(cur, card_uid, customer_id, card_pin, is_payment)
+                if problem:
+                    return html_escape(problem), 403
 
             # Credit limit (0 = no limit). Payments are always allowed.
             limit = D(customer["credit_limit"])
@@ -615,6 +897,12 @@ def charge():
         ))
         receipt_id = cur.fetchone()[0]
 
+        if card_uid and customer_id:
+            log_card(
+                cur, customer_id, customer_name, "Card charge",
+                f"{trans_type} {amount}",
+            )
+
     return redirect(url_for("receipt_pdf", receipt_id=receipt_id))
 
 
@@ -636,13 +924,22 @@ def void_transaction(transaction_id):
             # A voided accessory sale puts the items back in stock.
             if t["type"] == "Accessories":
                 name, qty = parse_item(t["item"])
-                cur.execute("""
-                    UPDATE accessories SET qty = qty + %s
-                    WHERE id = (
-                        SELECT id FROM accessories
-                        WHERE name = %s ORDER BY id LIMIT 1
+                cur.execute(
+                    "SELECT id, name FROM accessories "
+                    "WHERE name = %s ORDER BY id LIMIT 1",
+                    (name,),
+                )
+                product = cur.fetchone()
+                if product:
+                    cur.execute(
+                        "UPDATE accessories SET qty = COALESCE(qty, 0) + %s "
+                        "WHERE id = %s",
+                        (qty, product["id"]),
                     )
-                """, (qty, name))
+                    log_stock(
+                        cur, product["id"], product["name"], qty, "Void",
+                        f"Transaction #{transaction_id}",
+                    )
 
     return redirect(url_for("index"))
 
@@ -668,18 +965,33 @@ def transactions_page():
 
 @app.route("/add_accessory", methods=["POST"])
 def add_accessory():
-    name = request.form.get("name")
-    qty = request.form.get("qty") or 0
-    buy_price = D(request.form.get("buy_price"))
-    sell_price = D(request.form.get("sell_price"))
+    data, errors = read_product_form()
+    qty = to_int(request.form.get("qty"))
+
+    if errors:
+        flash(" ".join(errors), "error")
+        return redirect(url_for("products"))
 
     with db() as cur:
-        cur.execute("""
-            INSERT INTO accessories (name, qty, buy_price, sell_price, price)
-            VALUES (%s, %s, %s, %s, %s)
-        """, (name, qty, buy_price, sell_price, sell_price))
+        conflict = product_conflict(cur, data["name"], data["barcode"])
+        if conflict:
+            flash(conflict, "error")
+            return redirect(url_for("products"))
 
-    return redirect(url_for("index"))
+        cur.execute("""
+            INSERT INTO accessories
+                (name, qty, buy_price, sell_price, price, barcode, min_qty)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id
+        """, (
+            data["name"], qty, data["buy_price"], data["sell_price"],
+            data["sell_price"], data["barcode"] or None, data["min_qty"],
+        ))
+        accessory_id = cur.fetchone()[0]
+        log_stock(cur, accessory_id, data["name"], qty, "Opening stock")
+
+    flash(f'Product "{data["name"]}" added.')
+    return redirect(url_for("products"))
 
 
 @app.route("/sell_accessory", methods=["POST"])
@@ -730,16 +1042,211 @@ def sell_accessory():
             "UPDATE accessories SET qty = qty - %s WHERE id = %s",
             (qty_sold, accessory_id),
         )
+        log_stock(
+            cur, accessory["id"], accessory["name"], -qty_sold, "Sale", item_text
+        )
 
     return redirect(url_for("receipt_pdf", receipt_id=receipt_id))
 
 
 @app.route("/products")
 def products():
+    vat = vat_percent()
+
     with db() as cur:
-        cur.execute("SELECT * FROM accessories ORDER BY name")
+        cur.execute("""
+            SELECT * FROM accessories
+            WHERE COALESCE(active, TRUE) = TRUE
+            ORDER BY name
+        """)
         rows = cur.fetchall()
-    return render_template("products.html", products=rows)
+
+        cur.execute("""
+            SELECT * FROM stock_movements
+            ORDER BY id DESC
+            LIMIT 8
+        """)
+        history = cur.fetchall()
+
+    items = []
+    stock_value = Decimal(0)
+    low_count = out_count = 0
+
+    for r in rows:
+        qty = r["qty"] or 0
+        min_qty = r["min_qty"] or 0
+        buy = D(r["buy_price"])
+        sell = D(r["sell_price"] or r["price"])
+
+        # Profit is worked out on the price without VAT
+        net = sell / (1 + vat / 100) if sell > 0 else Decimal(0)
+        profit = net - buy
+        margin = (profit / net * 100) if net > 0 else None
+
+        if qty <= 0:
+            status = "out"
+            out_count += 1
+        elif min_qty and qty <= min_qty:
+            status = "low"
+            low_count += 1
+        else:
+            status = "ok"
+
+        stock_value += buy * max(qty, 0)
+
+        items.append({
+            "id": r["id"],
+            "name": r["name"],
+            "barcode": r["barcode"] or "",
+            "qty": qty,
+            "min_qty": min_qty,
+            "buy": money(buy),
+            "sell": money(sell),
+            "profit": money(profit),
+            "margin": float(round(margin, 1)) if margin is not None else None,
+            "status": status,
+        })
+
+    return render_template(
+        "products.html",
+        items=items,
+        history=history,
+        total_products=len(items),
+        stock_value=money(stock_value),
+        low_count=low_count,
+        out_count=out_count,
+        initial_filter=request.args.get("filter", ""),
+    )
+
+
+@app.route("/edit_product/<int:product_id>", methods=["GET", "POST"])
+def edit_product(product_id):
+    errors = []
+
+    with db() as cur:
+        cur.execute("SELECT * FROM accessories WHERE id = %s", (product_id,))
+        product = cur.fetchone()
+        if not product:
+            abort(404)
+
+        if request.method == "POST":
+            data, errors = read_product_form()
+
+            if not errors:
+                conflict = product_conflict(
+                    cur, data["name"], data["barcode"], product_id
+                )
+                if conflict:
+                    errors.append(conflict)
+
+            if not errors:
+                cur.execute("""
+                    UPDATE accessories
+                    SET name = %s, barcode = %s, buy_price = %s,
+                        sell_price = %s, price = %s, min_qty = %s
+                    WHERE id = %s
+                """, (
+                    data["name"], data["barcode"] or None, data["buy_price"],
+                    data["sell_price"], data["sell_price"], data["min_qty"],
+                    product_id,
+                ))
+                flash("Product updated.")
+                return redirect(url_for("products"))
+
+            # Show the form again with what was typed
+            product = {**dict(product), **data}
+
+    return render_template("edit_product.html", product=product, errors=errors)
+
+
+@app.route("/add_stock/<int:product_id>", methods=["POST"])
+def add_stock(product_id):
+    qty = to_int(request.form.get("qty"))
+    note = request.form.get("note", "")
+
+    if qty <= 0:
+        flash("Enter how many items arrived.", "error")
+        return redirect(url_for("products"))
+
+    with db() as cur:
+        cur.execute(
+            "SELECT name FROM accessories WHERE id = %s FOR UPDATE", (product_id,)
+        )
+        product = cur.fetchone()
+        if not product:
+            abort(404)
+
+        cur.execute(
+            "UPDATE accessories SET qty = COALESCE(qty, 0) + %s WHERE id = %s",
+            (qty, product_id),
+        )
+        log_stock(cur, product_id, product["name"], qty, "Delivery", note)
+
+    flash(f'Added {qty} to "{product["name"]}".')
+    return redirect(url_for("products"))
+
+
+@app.route("/adjust_stock/<int:product_id>", methods=["POST"])
+def adjust_stock(product_id):
+    counted_text = (request.form.get("counted") or "").strip()
+    note = request.form.get("note", "")
+
+    if not counted_text.isdigit():
+        flash("Enter the number of items you counted.", "error")
+        return redirect(url_for("products"))
+    counted = int(counted_text)
+
+    with db() as cur:
+        cur.execute(
+            "SELECT name, qty FROM accessories WHERE id = %s FOR UPDATE",
+            (product_id,),
+        )
+        product = cur.fetchone()
+        if not product:
+            abort(404)
+
+        change = counted - (product["qty"] or 0)
+        cur.execute(
+            "UPDATE accessories SET qty = %s WHERE id = %s", (counted, product_id)
+        )
+        log_stock(cur, product_id, product["name"], change, "Stock count", note)
+
+    flash(f'Stock of "{product["name"]}" set to {counted}.')
+    return redirect(url_for("products"))
+
+
+@app.route("/archive_product/<int:product_id>", methods=["POST"])
+def archive_product(product_id):
+    # The product is hidden from lists but its sales history stays.
+    with db() as cur:
+        cur.execute(
+            "UPDATE accessories SET active = FALSE WHERE id = %s", (product_id,)
+        )
+    flash("Product removed from the lists. Its history is kept.")
+    return redirect(url_for("products"))
+
+
+@app.route("/stock_history")
+def stock_history():
+    product_id = request.args.get("id", type=int)
+
+    with db() as cur:
+        if product_id:
+            cur.execute("""
+                SELECT * FROM stock_movements
+                WHERE accessory_id = %s
+                ORDER BY id DESC LIMIT 200
+            """, (product_id,))
+        else:
+            cur.execute("""
+                SELECT * FROM stock_movements
+                ORDER BY id DESC LIMIT 200
+            """)
+        movements = cur.fetchall()
+
+    return render_template(
+        "stock_history.html", movements=movements, product_id=product_id
+    )
 
 
 @app.route("/accessories_statement")
@@ -747,7 +1254,7 @@ def accessories_statement():
     selected_month = parse_month(request.args.get("month"))
 
     with db() as cur:
-        cur.execute("SELECT * FROM accessories ORDER BY name")
+        cur.execute("SELECT * FROM accessories WHERE COALESCE(active, TRUE) = TRUE ORDER BY name")
         accessories = cur.fetchall()
         accessory_sales, monthly_totals = accessory_sales_summary(
             cur, selected_month
@@ -1318,6 +1825,9 @@ def settings_page():
             if key != "fuel_types"
         }
         form["fuel_types"] = request.form.get("fuel_types") or ""
+        form["card_require_pin"] = (
+            "yes" if request.form.get("card_require_pin") == "yes" else "no"
+        )
 
         if not form["brand_name"]:
             errors.append("Short name is required.")
@@ -1368,6 +1878,182 @@ def settings_page():
 
 
 # ---------------------------------------------------------------------------
+# Customer cards (NFC)
+# ---------------------------------------------------------------------------
+
+@app.route("/cards")
+def cards_page():
+    with db() as cur:
+        cur.execute("""
+            SELECT id, name, phone, card_uid, card_blocked,
+                   (card_pin_hash IS NOT NULL) AS has_pin
+            FROM customers
+            WHERE COALESCE(active, TRUE) = TRUE
+            ORDER BY name
+        """)
+        customers = cur.fetchall()
+
+        cur.execute("SELECT * FROM card_log ORDER BY id DESC LIMIT 25")
+        card_log = cur.fetchall()
+
+    return render_template("cards.html", customers=customers, card_log=card_log)
+
+
+@app.route("/card_lookup", methods=["POST"])
+def card_lookup():
+    """Called when a card is tapped on the main screen."""
+    uid = normalize_uid(request.form.get("uid"))
+    if not valid_uid(uid):
+        return jsonify(status="unknown")
+
+    with db() as cur:
+        cur.execute("""
+            SELECT c.id, c.name, c.credit_limit, c.card_blocked, c.card_pin_hash,
+                   COALESCE(SUM(t.amount), 0) AS balance
+            FROM customers c
+            LEFT JOIN transactions t
+                   ON t.customer_id = c.id AND COALESCE(t.voided, FALSE) = FALSE
+            WHERE c.card_uid = %s AND COALESCE(c.active, TRUE) = TRUE
+            GROUP BY c.id, c.name, c.credit_limit, c.card_blocked, c.card_pin_hash
+        """, (uid,))
+        row = cur.fetchone()
+
+        if not row:
+            return jsonify(status="unknown")
+
+        if row["card_blocked"]:
+            log_card(cur, row["id"], row["name"], "Blocked card used")
+            return jsonify(status="blocked", name=row["name"])
+
+        has_pin = bool(row["card_pin_hash"])
+        return jsonify(
+            status="ok",
+            uid=uid,
+            id=row["id"],
+            name=row["name"],
+            balance=money(row["balance"]),
+            limit=money(row["credit_limit"]),
+            needs_pin=has_pin,
+            pin_missing=(not has_pin and get_settings()["card_require_pin"] == "yes"),
+        )
+
+
+@app.route("/card_register/<int:customer_id>", methods=["POST"])
+def card_register(customer_id):
+    uid = normalize_uid(request.form.get("uid"))
+    if not valid_uid(uid):
+        flash("Tap the card or type its number first.", "error")
+        return redirect(url_for("cards_page"))
+
+    with db() as cur:
+        cur.execute("""
+            SELECT name, card_uid FROM customers
+            WHERE id = %s AND COALESCE(active, TRUE) = TRUE
+            FOR UPDATE
+        """, (customer_id,))
+        customer = cur.fetchone()
+        if not customer:
+            abort(404)
+
+        cur.execute(
+            "SELECT name FROM customers WHERE card_uid = %s AND id <> %s",
+            (uid, customer_id),
+        )
+        other = cur.fetchone()
+        if other:
+            flash(f'This card is already registered to {other["name"]}.', "error")
+            return redirect(url_for("cards_page"))
+
+        replaced = bool(customer["card_uid"])
+        cur.execute("""
+            UPDATE customers
+            SET card_uid = %s, card_blocked = FALSE, card_registered_at = %s
+            WHERE id = %s
+        """, (uid, now_local(), customer_id))
+        log_card(
+            cur, customer_id, customer["name"],
+            "Card replaced" if replaced else "Card registered",
+            "ending " + uid[-4:],
+        )
+
+    flash(f'Card saved for {customer["name"]}.')
+    return redirect(url_for("cards_page"))
+
+
+@app.route("/card_pin/<int:customer_id>", methods=["POST"])
+def card_pin(customer_id):
+    pin = (request.form.get("pin") or "").strip()
+    pin2 = (request.form.get("pin2") or "").strip()
+
+    if not (pin.isdigit() and 4 <= len(pin) <= 8):
+        flash("The PIN must be 4 to 8 digits.", "error")
+    elif pin != pin2:
+        flash("The two PINs are not the same.", "error")
+    else:
+        with db() as cur:
+            cur.execute("""
+                UPDATE customers SET card_pin_hash = %s
+                WHERE id = %s AND COALESCE(active, TRUE) = TRUE
+                RETURNING name
+            """, (generate_password_hash(pin), customer_id))
+            row = cur.fetchone()
+            if not row:
+                abort(404)
+            log_card(cur, customer_id, row["name"], "PIN set")
+        flash(f'PIN saved for {row["name"]}.')
+
+    return redirect(url_for("cards_page"))
+
+
+@app.route("/card_pin_remove/<int:customer_id>", methods=["POST"])
+def card_pin_remove(customer_id):
+    with db() as cur:
+        cur.execute("""
+            UPDATE customers SET card_pin_hash = NULL
+            WHERE id = %s RETURNING name
+        """, (customer_id,))
+        row = cur.fetchone()
+        if not row:
+            abort(404)
+        log_card(cur, customer_id, row["name"], "PIN removed")
+    flash(f'PIN removed for {row["name"]}.')
+    return redirect(url_for("cards_page"))
+
+
+@app.route("/card_block/<int:customer_id>", methods=["POST"])
+def card_block(customer_id):
+    block = request.form.get("action") == "block"
+    with db() as cur:
+        cur.execute("""
+            UPDATE customers SET card_blocked = %s
+            WHERE id = %s AND card_uid IS NOT NULL
+            RETURNING name
+        """, (block, customer_id))
+        row = cur.fetchone()
+        if not row:
+            abort(404)
+        log_card(cur, customer_id, row["name"], "Card blocked" if block else "Card unblocked")
+    flash(f'Card {"blocked" if block else "unblocked"} for {row["name"]}.')
+    return redirect(url_for("cards_page"))
+
+
+@app.route("/card_remove/<int:customer_id>", methods=["POST"])
+def card_remove(customer_id):
+    with db() as cur:
+        cur.execute("""
+            UPDATE customers
+            SET card_uid = NULL, card_pin_hash = NULL, card_blocked = FALSE
+            WHERE id = %s RETURNING name
+        """, (customer_id,))
+        row = cur.fetchone()
+        if not row:
+            abort(404)
+        log_card(cur, customer_id, row["name"], "Card removed")
+    flash(f'Card removed from {row["name"]}.')
+    return redirect(url_for("cards_page"))
+
+
+# ---------------------------------------------------------------------------
 # Manager
 # ---------------------------------------------------------------------------
 
@@ -1396,14 +2082,14 @@ def reset_data():
         except ValueError:
             start_batch = 1
 
-        if not hmac.compare_digest(password.encode(), POS_PASSWORD.encode()):
+        if not verify_password(password):
             error = "Wrong password. Nothing was deleted."
         elif confirm_text != "RESET":
             error = "Type the word RESET to confirm. Nothing was deleted."
         else:
-            tables = "transactions, receipts, daily_closings, fuel_movements"
+            tables = "transactions, receipts, daily_closings, fuel_movements, stock_movements"
             if wipe_all:
-                tables += ", customers, accessories"
+                tables += ", customers, accessories, card_log"
 
             with db() as cur:
                 cur.execute("TRUNCATE " + tables + " RESTART IDENTITY")
