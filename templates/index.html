@@ -193,6 +193,17 @@
             border: 1px solid #b7e6c9;
         }
 
+        .notice.warn {
+            background: #fff8e6;
+            color: #7a5a00;
+            border-color: #f1dc9c;
+        }
+
+        .notice.warn a {
+            color: #1769dc;
+            text-decoration: underline;
+        }
+
         /* STATISTICS */
 
         .stats {
@@ -287,6 +298,42 @@
             outline: none;
             border-color: #287fe3;
         }
+
+        .tap-box {
+            display: grid;
+            grid-template-columns: 1fr auto;
+            gap: 10px;
+            margin-bottom: 6px;
+        }
+
+        .tap-box input {
+            margin-bottom: 0 !important;
+            background: #f3f8ff;
+            border: 2px dashed #8fb7ec !important;
+        }
+
+        .tap-box button {
+            border: 1px solid #1769dc;
+            background: #eef4fc;
+            color: #1769dc;
+            border-radius: 8px;
+            padding: 0 16px;
+            font-size: 14px;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .tap-status {
+            font-size: 13px;
+            font-weight: 700;
+            min-height: 18px;
+            margin: 0 0 12px;
+            color: #546174;
+        }
+
+        .tap-status.good { color: #198754; }
+        .tap-status.bad { color: #c62828; }
 
         .customer-note {
             font-size: 13px;
@@ -598,6 +645,11 @@
                 <span class="nav-text">Customers</span>
             </a>
 
+            <a href="/cards">
+                <span class="nav-icon">💳</span>
+                <span class="nav-text">Cards</span>
+            </a>
+
             <a href="/transactions">
                 <span class="nav-icon">🧾</span>
                 <span class="nav-text">Transactions</span>
@@ -611,6 +663,11 @@
             <a href="/fuel_stock">
                 <span class="nav-icon">⛽</span>
                 <span class="nav-text">Fuel Stock</span>
+            </a>
+
+            <a href="/products">
+                <span class="nav-icon">🏷️</span>
+                <span class="nav-text">Products</span>
             </a>
 
             <a href="/accessories_statement">
@@ -681,6 +738,25 @@
             {% endwith %}
 
 
+            <!-- LOW STOCK WARNING -->
+
+            {% set low = namespace(items=[]) %}
+            {% for a in accessories %}
+                {% if a.min_qty and (a.qty or 0) <= a.min_qty %}
+                    {% set _ = low.items.append(a) %}
+                {% endif %}
+            {% endfor %}
+
+            {% if low.items %}
+            <div class="notice warn">
+                ⚠️ Low stock:
+                {% for a in low.items[:6] %}{{ a.name }} ({{ a.qty or 0 }} left){% if not loop.last %}, {% endif %}{% endfor %}
+                {% if low.items|length > 6 %} and {{ low.items|length - 6 }} more{% endif %}
+                &nbsp;<a href="/products?filter=low">See all</a>
+            </div>
+            {% endif %}
+
+
             <!-- STATISTICS (real numbers from customer balances) -->
 
             {% set ns = namespace(owed=0, owing=0, over=0) %}
@@ -742,6 +818,18 @@
                     <form method="POST" action="/charge" target="_blank"
                           autocomplete="off" id="chargeForm">
 
+                        <div class="tap-box">
+                            <input type="text"
+                                   id="cardInput"
+                                   inputmode="none"
+                                   autocomplete="off"
+                                   placeholder="💳 Tap customer card here">
+                            <button type="button" id="nfcBtn">📱 Phone</button>
+                        </div>
+                        <div class="tap-status" id="tapStatus"></div>
+
+                        <input type="hidden" name="card_uid" id="cardUid">
+
                         <input type="search"
                                id="customerSearch"
                                placeholder="🔍 Search customer name or phone"
@@ -759,6 +847,15 @@
                         </select>
 
                         <div class="customer-note" id="customerNote"></div>
+
+                        <input type="password"
+                               name="card_pin"
+                               id="cardPin"
+                               inputmode="numeric"
+                               maxlength="8"
+                               autocomplete="off"
+                               placeholder="🔒 Customer PIN"
+                               style="display:none;">
 
                         <select name="type" id="type" onchange="updateChargeButton()">
                             <option>Fuel</option>
@@ -810,7 +907,7 @@
 
                         <input type="search"
                                id="accessorySearch"
-                               placeholder="🔍 Search accessory"
+                               placeholder="🔍 Search accessory or scan barcode"
                                autocomplete="off">
 
                         <select name="accessory_id" id="accessorySelect" required>
@@ -819,7 +916,8 @@
                             {% set stock = a.qty or 0 %}
                             <option value="{{ a.id }}"
                                     data-stock="{{ stock }}"
-                                    data-search="{{ (a.name or '')|lower }}"
+                                    data-search="{{ ((a.name or '') ~ ' ' ~ (a.barcode or ''))|lower }}"
+                                    data-barcode="{{ a.barcode or '' }}"
                                     {% if stock <= 0 %}disabled{% endif %}>
                                 {{ a.name }} -
                                 €{{ "%.2f"|format(a.sell_price or a.price or 0) }}
@@ -958,6 +1056,11 @@
                     </div>
 
                     <div class="info-row">
+                        <span>Customer Cards (NFC)</span>
+                        <a href="/cards" class="link-blue">Open →</a>
+                    </div>
+
+                    <div class="info-row">
                         <span>Transactions</span>
                         <a href="/transactions" class="link-blue">Open →</a>
                     </div>
@@ -970,6 +1073,11 @@
                     <div class="info-row">
                         <span>Fuel Stock</span>
                         <a href="/fuel_stock" class="link-blue">Open →</a>
+                    </div>
+
+                    <div class="info-row">
+                        <span>Products &amp; Stock</span>
+                        <a href="/products" class="link-blue">Open →</a>
                     </div>
 
                     <div class="info-row">
@@ -1147,6 +1255,150 @@ customerSelect.addEventListener("change", updateCustomerNote);
 updateCustomerNote();
 
 
+/* ---------- Customer card (NFC / USB reader) ---------- */
+
+const cardInput = document.getElementById("cardInput");
+const cardUid = document.getElementById("cardUid");
+const cardPin = document.getElementById("cardPin");
+const tapStatus = document.getElementById("tapStatus");
+const nfcBtn = document.getElementById("nfcBtn");
+let cardCustomerId = null;
+
+function setTapStatus(text, kind) {
+    tapStatus.textContent = text;
+    tapStatus.className = "tap-status" + (kind ? " " + kind : "");
+}
+
+function clearCard() {
+    cardUid.value = "";
+    cardPin.value = "";
+    cardPin.style.display = "none";
+    cardCustomerId = null;
+}
+
+async function lookupCard(raw) {
+    const uid = (raw || "").trim();
+    if (!uid) { return; }
+
+    clearCard();
+    setTapStatus("Reading card...", "");
+
+    let data;
+    try {
+        const res = await fetch("/card_lookup", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: "uid=" + encodeURIComponent(uid)
+        });
+        data = await res.json();
+    } catch (err) {
+        setTapStatus("Could not read the card. Check the connection or log in again.", "bad");
+        return;
+    }
+
+    if (data.status === "blocked") {
+        setTapStatus("⛔ This card is BLOCKED (" + data.name + ").", "bad");
+        return;
+    }
+
+    if (data.status !== "ok") {
+        setTapStatus("Card not registered. Register it on the Cards page.", "bad");
+        return;
+    }
+
+    // Select the customer in the list
+    customerSearch.value = "";
+    filterCustomers();
+    customerSelect.value = String(data.id);
+
+    if (customerSelect.value !== String(data.id)) {
+        setTapStatus("This customer is not in the list.", "bad");
+        return;
+    }
+
+    updateCustomerNote();
+    cardUid.value = data.uid;
+    cardCustomerId = String(data.id);
+
+    let text = "✅ " + data.name + "  |  Balance €" + Number(data.balance).toFixed(2);
+    if (data.limit > 0) { text += "  |  Limit €" + Number(data.limit).toFixed(2); }
+
+    if (data.needs_pin) {
+        cardPin.style.display = "block";
+        cardPin.focus();
+        text += "  |  Enter the PIN";
+    } else if (data.pin_missing) {
+        text = "⚠️ " + data.name + " has no PIN yet. Set one on the Cards page.";
+        setTapStatus(text, "bad");
+        return;
+    } else {
+        document.querySelector('#chargeForm input[name="amount"]').focus();
+    }
+
+    setTapStatus(text, "good");
+}
+
+// A USB reader types the number and presses Enter
+cardInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") {
+        e.preventDefault();
+        const value = cardInput.value;
+        cardInput.value = "";
+        lookupCard(value);
+    }
+});
+
+// Phone NFC (Chrome on Android only)
+nfcBtn.addEventListener("click", async function () {
+    if (!("NDEFReader" in window)) {
+        setTapStatus("Phone NFC only works in Chrome on Android. Use the card reader.", "bad");
+        return;
+    }
+
+    try {
+        const reader = new NDEFReader();
+        const stop = new AbortController();
+
+        await reader.scan({ signal: stop.signal });
+        setTapStatus("📱 Hold the card on the back of the phone...", "");
+
+        reader.onreading = function (event) {
+            stop.abort();
+            lookupCard(event.serialNumber);
+        };
+        reader.onreadingerror = function () {
+            setTapStatus("Could not read this card. Try again.", "bad");
+        };
+    } catch (err) {
+        setTapStatus("NFC could not start: " + err.message, "bad");
+    }
+});
+
+// Choosing another customer by hand forgets the card
+customerSelect.addEventListener("change", function () {
+    if (cardCustomerId !== null && customerSelect.value !== cardCustomerId) {
+        clearCard();
+        setTapStatus("", "");
+    }
+});
+
+// Do not charge a card customer without the PIN
+document.getElementById("chargeForm").addEventListener("submit", function (e) {
+    const isPayment = document.getElementById("type").value === "Payment";
+    if (cardPin.style.display !== "none" && !isPayment && !cardPin.value) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setTapStatus("Enter the customer PIN first.", "bad");
+        cardPin.focus();
+    }
+});
+
+// Ready for the next tap
+if (!window.matchMedia("(pointer: coarse)").matches) {
+    cardInput.focus();
+}
+
+
 /* ---------- Accessory quantity limit ---------- */
 
 const accessorySelect = document.getElementById("accessorySelect");
@@ -1208,6 +1460,28 @@ function filterAccessories() {
 
 accessorySearch.addEventListener("input", filterAccessories);
 blockEnter(accessorySearch);
+
+// A barcode scanner types the code and presses Enter:
+// select that product and jump to the quantity.
+accessorySearch.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") { return; }
+
+    const code = accessorySearch.value.trim();
+    if (!code) { return; }
+
+    const hit = allAccessories.find(function (o) {
+        return !o.disabled && (o.dataset.barcode || "") === code;
+    });
+
+    if (hit) {
+        accessorySearch.value = "";
+        filterAccessories();
+        accessorySelect.value = hit.value;
+        updateQtyLimit();
+        qtyInput.focus();
+        qtyInput.select();
+    }
+});
 
 
 /* ---------- Lock buttons after the first tap, then refresh ---------- */
