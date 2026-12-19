@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Car Wash - {{ biz.brand_name }} POS</title>
+
+    <style>
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            background: #f4f7fb;
+            color: #172033;
+        }
+
+        a { text-decoration: none; }
+
+        .page {
+            max-width: 1200px;
+            margin: auto;
+            padding: 25px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #082b55, #1769dc);
+            color: white;
+            padding: 25px 30px;
+            border-radius: 15px;
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            box-shadow: 0 8px 25px rgba(10, 45, 90, 0.12);
+        }
+
+        .header-icon {
+            width: 58px;
+            height: 58px;
+            background: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            flex-shrink: 0;
+        }
+
+        .header h1 { margin: 0; font-size: 28px; }
+
+        .header p {
+            margin: 6px 0 0;
+            color: #d7e7fb;
+            font-size: 14px;
+        }
+
+        .nav {
+            display: flex;
+            gap: 10px;
+            margin: 20px 0;
+            flex-wrap: wrap;
+        }
+
+        .nav a {
+            padding: 12px 18px;
+            background: white;
+            border: 1px solid #dfe6ef;
+            border-radius: 8px;
+            color: #26364d;
+            font-weight: 700;
+            font-size: 14px;
+        }
+
+        .nav a:hover { color: #1769dc; border-color: #1769dc; }
+
+        .nav a.active {
+            background: #1769dc;
+            color: white;
+            border-color: #1769dc;
+        }
+
+        .notice {
+            padding: 14px 18px;
+            border-radius: 10px;
+            margin-bottom: 18px;
+            font-weight: 700;
+            background: #e8f8ee;
+            color: #146c3a;
+            border: 1px solid #b7e6c9;
+        }
+
+        .notice.error {
+            background: #fff1f1;
+            color: #a02020;
+            border-color: #f3b8b8;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-bottom: 22px;
+        }
+
+        .stat {
+            background: white;
+            border: 1px solid #e3e9f1;
+            border-radius: 13px;
+            padding: 18px;
+            box-shadow: 0 4px 15px rgba(20, 45, 80, 0.05);
+        }
+
+        .stat .label {
+            font-size: 12px;
+            font-weight: 700;
+            color: #718096;
+            text-transform: uppercase;
+        }
+
+        .stat .value {
+            font-size: 26px;
+            font-weight: 800;
+            margin-top: 6px;
+        }
+
+        .card {
+            background: white;
+            border: 1px solid #e3e9f1;
+            border-radius: 14px;
+            padding: 22px;
+            margin-bottom: 22px;
+            box-shadow: 0 5px 20px rgba(20, 50, 90, 0.05);
+        }
+
+        .card h2 { margin: 0 0 4px; font-size: 20px; color: #172b50; }
+
+        .card .sub {
+            margin: 0 0 16px;
+            color: #7b8797;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .two {
+            display: grid;
+            grid-template-columns: 1.4fr 1fr;
+            gap: 22px;
+        }
+
+        input[type="text"],
+        input[type="search"],
+        input[type="number"] {
+            width: 100%;
+            height: 48px;
+            border: 1px solid #dce4ee;
+            border-radius: 8px;
+            padding: 0 12px;
+            font-size: 16px;
+            background: white;
+            outline: none;
+        }
+
+        input:focus { border-color: #1769dc; }
+
+        label {
+            display: block;
+            font-weight: 700;
+            font-size: 13px;
+            margin: 0 0 6px;
+            color: #26364d;
+        }
+
+        .add-form {
+            display: grid;
+            grid-template-columns: 2fr 1fr auto;
+            gap: 12px;
+            align-items: end;
+            margin-top: 18px;
+            padding-top: 18px;
+            border-top: 1px solid #edf0f4;
+        }
+
+        .primary-btn {
+            height: 48px;
+            border: none;
+            border-radius: 8px;
+            background: #13a65a;
+            color: white;
+            padding: 0 22px;
+            font-weight: 800;
+            font-size: 16px;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .primary-btn:disabled { opacity: 0.6; cursor: wait; }
+
+        .table-wrapper { overflow-x: auto; }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 480px;
+        }
+
+        th {
+            background: #101827;
+            color: white;
+            text-align: left;
+            padding: 13px 12px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+
+        th:first-child { border-radius: 8px 0 0 8px; }
+        th:last-child { border-radius: 0 8px 8px 0; }
+
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #edf0f4;
+            font-size: 14px;
+            vertical-align: middle;
+        }
+
+        tbody tr:hover td { background: #f8fbff; }
+
+        .num { text-align: right; white-space: nowrap; font-weight: 800; }
+
+        .plate {
+            display: inline-block;
+            background: #fff7cc;
+            border: 2px solid #e0c200;
+            border-radius: 6px;
+            padding: 3px 9px;
+            font-weight: 800;
+            font-family: "Courier New", monospace;
+            letter-spacing: 1px;
+            color: #3a3200;
+        }
+
+        .actions { display: flex; gap: 6px; }
+
+        .act {
+            border: 1px solid #d3dcea;
+            background: white;
+            color: #1769dc;
+            border-radius: 8px;
+            padding: 9px 12px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        .act:hover { background: #eef4fc; }
+        .act.red { color: #c62828; border-color: #f0b4b4; }
+
+        .tag {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 800;
+        }
+
+        .tag.cash { background: #e7f7ed; color: #198754; }
+        .tag.account { background: #e8f2ff; color: #1769dc; }
+
+        .search-row {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 16px;
+        }
+
+        .search-btn {
+            height: 48px;
+            border: none;
+            border-radius: 8px;
+            background: #1769dc;
+            color: white;
+            padding: 0 20px;
+            font-size: 16px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+
+        .clear-link {
+            display: flex;
+            align-items: center;
+            color: #1769dc;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .empty { text-align: center; padding: 28px; color: #7b8797; }
+        .muted { color: #7b8797; }
+
+        .footer {
+            text-align: center;
+            padding: 15px 0;
+            color: #8793a4;
+            font-size: 12px;
+        }
+
+        dialog {
+            border: none;
+            border-radius: 14px;
+            padding: 24px;
+            width: min(420px, 92vw);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+        }
+
+        dialog::backdrop { background: rgba(10, 20, 40, 0.5); }
+        dialog h3 { margin: 0 0 14px; font-size: 20px; color: #172b50; }
+        dialog .field { margin-bottom: 14px; }
+        dialog .buttons { display: flex; gap: 10px; margin-top: 18px; }
+        dialog .buttons button { flex: 1; }
+
+        .cancel-btn {
+            height: 48px;
+            border: 1px solid #d3dcea;
+            background: white;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        @media (max-width: 1000px) {
+            .stats { grid-template-columns: 1fr 1fr; }
+            .two { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 700px) {
+            .page { padding: 15px; }
+            .header { padding: 20px; }
+            .header h1 { font-size: 22px; }
+            .add-form { grid-template-columns: 1fr; }
+            .search-row { flex-wrap: wrap; }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="page">
+
+    <div class="header">
+        <div class="header-icon">🚿</div>
+        <div>
+            <h1>Car Wash</h1>
+            <p>Wash types, prices and every car washed</p>
+        </div>
+    </div>
+
+    <div class="nav">
+        <a href="/">🖥 POS</a>
+        <a href="/carwash" class="active">🚿 Car Wash</a>
+        <a href="/reports">📊 Reports</a>
+        <a href="/settings">⚙️ Settings</a>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, m in messages %}
+            <div class="notice {% if category == 'error' %}error{% endif %}">{{ m }}</div>
+        {% endfor %}
+    {% endwith %}
+
+
+    <div class="stats">
+        <div class="stat">
+            <div class="label">Washes today</div>
+            <div class="value">{{ today_count }}</div>
+        </div>
+        <div class="stat">
+            <div class="label">Income today</div>
+            <div class="value">{{ biz.currency_symbol }}{{ "{:,.2f}".format(today_total) }}</div>
+        </div>
+        <div class="stat">
+            <div class="label">Washes this month</div>
+            <div class="value">{{ month_count }}</div>
+        </div>
+        <div class="stat">
+            <div class="label">Income this month</div>
+            <div class="value">{{ biz.currency_symbol }}{{ "{:,.2f}".format(month_total) }}</div>
+        </div>
+    </div>
+
+
+    <div class="two">
+
+        <!-- WASH TYPES -->
+
+        <div class="card">
+            <h2>🧼 Wash types</h2>
+            <p class="sub">The price includes VAT. These are the buttons on the main screen.</p>
+
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Wash</th>
+                            <th class="num">Price</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for w in wash_types %}
+                        <tr>
+                            <td><strong>{{ w.name }}</strong></td>
+                            <td class="num">{{ biz.currency_symbol }}{{ "%.2f"|format(w.price) }}</td>
+                            <td>
+                                <div class="actions">
+                                    <button type="button" class="act"
+                                            data-edit="{{ w.id }}"
+                                            data-name="{{ w.name }}"
+                                            data-price="{{ '%.2f'|format(w.price) }}">✏️ Edit</button>
+                                    <form method="POST" action="/carwash_type_remove/{{ w.id }}" style="margin:0;"
+                                          onsubmit="return confirm('Remove this wash from the list? Old washes are kept.');">
+                                        <button type="submit" class="act red">🗑️</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" class="empty">No wash types yet. Add your first one below.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <form method="POST" action="/carwash_type_add" class="add-form" autocomplete="off" id="addForm">
+                <div>
+                    <label for="new_name">New wash</label>
+                    <input type="text" id="new_name" name="name" maxlength="60"
+                           placeholder="For example: Full wash" required>
+                </div>
+                <div>
+                    <label for="new_price">Price</label>
+                    <input type="number" id="new_price" name="price" step="0.01" min="0.01"
+                           inputmode="decimal" placeholder="0.00" required>
+                </div>
+                <button type="submit" class="primary-btn" id="addBtn">➕ Add</button>
+            </form>
+        </div>
+
+
+        <!-- THIS MONTH BY TYPE -->
+
+        <div class="card">
+            <h2>📈 This month</h2>
+            <p class="sub">Which washes sell best.</p>
+
+            <div class="table-wrapper">
+                <table style="min-width:300px;">
+                    <thead>
+                        <tr>
+                            <th>Wash</th>
+                            <th class="num">Cars</th>
+                            <th class="num">Income</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for b in by_type %}
+                        <tr>
+                            <td>{{ b.item }}</td>
+                            <td class="num">{{ b.n }}</td>
+                            <td class="num">{{ biz.currency_symbol }}{{ "%.2f"|format(b.total) }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="3" class="empty">No washes this month yet.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+
+    <!-- EVERY WASH -->
+
+    <div class="card">
+        <h2>🚗 Cars washed</h2>
+        <p class="sub">The latest 100 washes. Search a plate to see how often a car comes.</p>
+
+        <form method="GET" action="/carwash" class="search-row">
+            <input type="search" name="plate" value="{{ plate_search }}"
+                   placeholder="🔍 Search car plate" maxlength="12" autocomplete="off"
+                   oninput="this.value = this.value.toUpperCase()">
+            <button type="submit" class="search-btn">Search</button>
+            {% if plate_search %}<a href="/carwash" class="clear-link">✖ Clear</a>{% endif %}
+        </form>
+
+        {% if plate_search %}
+        <p style="margin:0 0 14px;font-weight:700;color:#25466d;">
+            {{ washes|length }} wash{{ '' if washes|length == 1 else 'es' }} found for "{{ plate_search }}".
+        </p>
+        {% endif %}
+
+        <div class="table-wrapper">
+            <table style="min-width:700px;">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Plate</th>
+                        <th>Wash</th>
+                        <th>Paid</th>
+                        <th class="num">Amount</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for w in washes %}
+                    <tr>
+                        <td>
+                            {% if w.date and w.date.strftime %}
+                                {{ w.date.strftime('%d/%m/%Y %H:%M') }}
+                            {% else %}{{ w.date or '-' }}{% endif %}
+                        </td>
+                        <td><span class="plate">{{ w.car_reg or '-' }}</span></td>
+                        <td>{{ w.item }}</td>
+                        <td>
+                            {% if w.customer_name %}
+                                <span class="tag account">📒 {{ w.customer_name }}</span>
+                            {% else %}
+                                <span class="tag cash">💵 Cash</span>
+                            {% endif %}
+                        </td>
+                        <td class="num">{{ biz.currency_symbol }}{{ "%.2f"|format(w.amount) }}</td>
+                        <td>
+                            <form method="POST" action="/void_transaction/{{ w.id }}" style="margin:0;"
+                                  onsubmit="return confirm('Void this wash? It will be removed from the totals.');">
+                                <input type="hidden" name="next" value="/carwash">
+                                <button type="submit" class="act red">Void</button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="6" class="empty">
+                        {% if plate_search %}No wash found for this plate.{% else %}No washes yet.{% endif %}
+                    </td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="footer">
+        © 2026 {{ biz.company_name }} — All Rights Reserved
+    </div>
+
+</div>
+
+
+<!-- EDIT WASH -->
+
+<dialog id="editDialog">
+    <form method="POST" id="editForm" autocomplete="off">
+        <h3>✏️ Edit wash</h3>
+
+        <div class="field">
+            <label for="edit_name">Name</label>
+            <input type="text" id="edit_name" name="name" maxlength="60" required>
+        </div>
+        <div class="field">
+            <label for="edit_price">Price (with VAT)</label>
+            <input type="number" id="edit_price" name="price" step="0.01" min="0.01"
+                   inputmode="decimal" required>
+        </div>
+        <p class="muted" style="font-size:13px;margin:0;">
+            A new price counts for new washes only. Washes already done keep their price.
+        </p>
+
+        <div class="buttons">
+            <button type="button" class="cancel-btn" id="editCancel">Cancel</button>
+            <button type="submit" class="primary-btn" style="background:#1769dc;">Save</button>
+        </div>
+    </form>
+</dialog>
+
+
+<script>
+
+document.querySelectorAll("[data-edit]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+        document.getElementById("editForm").action = "/carwash_type_edit/" + btn.dataset.edit;
+        document.getElementById("edit_name").value = btn.dataset.name;
+        document.getElementById("edit_price").value = btn.dataset.price;
+        document.getElementById("editDialog").showModal();
+        document.getElementById("edit_name").focus();
+    });
+});
+
+document.getElementById("editCancel").addEventListener("click", function () {
+    document.getElementById("editDialog").close();
+});
+
+// Stop double taps
+document.querySelectorAll("#addForm, #editForm").forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+        if (form.dataset.busy === "1") {
+            e.preventDefault();
+            return;
+        }
+        form.dataset.busy = "1";
+        const btn = form.querySelector("button[type=submit]");
+        if (btn) { btn.disabled = true; }
+    });
+});
+
+</script>
+
+</body>
+</html>
